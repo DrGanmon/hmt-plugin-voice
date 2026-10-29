@@ -26,11 +26,12 @@ class AudioProbe {
  static string Error(int e)=>Marshal.PtrToStringAnsi(snd_strerror(e));
  static int Main(string[] args){
   if(args.Length==1&&args[0]=="--stats-selftest"){ChannelStats.SelfTest();return 0;}
-  new Thread(()=>{Thread.Sleep(args.Length==3&&args[2]=="--channels"?10000:8000);Environment.Exit(124);}){IsBackground=true}.Start();
-  bool channelTest=args.Length==3&&args[2]=="--channels";
-  bool soundpath=(args.Length==2||channelTest)&&args[1]=="--soundpath";
-  if(args.Length<1||args.Length>3||args.Length>1&&!soundpath||args.Length==3&&!channelTest)return 2;
-  string device=args[0];if(device!="hw:2,6"&&device!="hw:2,12"||soundpath&&device!="hw:2,6")return 2;
+  new Thread(()=>{Thread.Sleep(args.Length==3&&args[2]=="--channels"||args.Length==2&&args[1]=="--reference"?10000:8000);Environment.Exit(124);}){IsBackground=true}.Start();
+  bool referenceTest=args.Length==2&&(args[0]=="hw:2,5"||args[0]=="hw:0,5")&&args[1]=="--reference";
+  bool channelTest=referenceTest||args.Length==3&&args[2]=="--channels";
+  bool soundpath=(args.Length==2||args.Length==3)&&args[1]=="--soundpath";
+  if(args.Length<1||args.Length>3||args.Length>1&&!soundpath&&!referenceTest||args.Length==3&&!channelTest)return 2;
+  string device=args[0];if(!referenceTest&&device!="hw:2,6"&&device!="hw:2,12"||soundpath&&device!="hw:2,6")return 2;
   uint original=getegid();bool changed=false;
   try {
    if(soundpath){
@@ -42,18 +43,18 @@ class AudioProbe {
     int rc=setegid(target);Console.WriteLine("SETEGID "+rc+" effective="+getegid());
     if(rc!=0)return 8;changed=true;
    }
-   return Measure(device,channelTest);
+   return Measure(device,channelTest,referenceTest);
   }finally{
    if(changed)Console.WriteLine("RESTORE_EGID "+setegid(original)+" effective="+getegid());
   }
  }
- static int Measure(string device,bool channelTest){
+ static int Measure(string device,bool channelTest,bool referenceTest){
   IntPtr pcm;int rc=snd_pcm_open(out pcm,device,1,1);
   Console.WriteLine("DEVICE "+device+" OPEN "+rc+" "+Error(rc));if(rc<0)return 3;
   try {
    uint channels=0,rate=0;
-   foreach(uint hz in new uint[]{16000,48000}){
-    foreach(uint ch in new uint[]{1,2,4}){
+   foreach(uint hz in referenceTest?new uint[]{48000}:new uint[]{16000,48000}){
+    foreach(uint ch in referenceTest?new uint[]{device=="hw:2,5"?8U:2U}:new uint[]{1,2,4}){
      rc=snd_pcm_set_params(pcm,2,3,ch,hz,0,100000);Console.WriteLine("PARAMS rate="+hz+" channels="+ch+" result="+rc);
      if(rc>=0){channels=ch;rate=hz;break;}
     }if(channels>0)break;

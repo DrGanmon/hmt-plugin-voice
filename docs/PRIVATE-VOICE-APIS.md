@@ -6,6 +6,8 @@ Diese Befunde stammen aus lesender ELF-Analyse der Dateien des eigenen TVs, aus 
 
 Es existiert ein Samsung-Audio-Sharing-Pfad mit zwei 16-kHz-Mikrofonkanälen. Dessen direkte SDK-Anfrage scheitert an der Sicherheitszuordnung; der alternative Farfield-Callback lieferte beim ersten Test keine Daten. Eine anschließende Untersuchung belegt eine feste App-ID-Zulassung im Farfield-Dienst. Als unabhängiger Weg wurde inzwischen der native ALSA-Pfad erfolgreich mit temporärer Prozessgruppe und explizitem PCM-Start getestet: zwei Kanäle bei 16 kHz, ohne Root oder Firmware-Patch. Details stehen in AUDIO-MICROPHONE.md. Sprachverständlichkeit, Aktivierungsworterkennung und ein dauerhafter Dienst im Standby bleiben ungetestet.
 
+Ein späterer direkter Referenzton-Test hat einen zugänglichen Stereo-Pfad bei ARC/eARC nachgewiesen und die vorhandene Samsung-Vorverarbeitung genauer untersucht; siehe AUDIO-AEC.md.
+
 ## Audio Sharing
 
 `/usr/apps/com.samsung.tv.audio-share/bin/audio-share` läuft als owner. Sein registrierter System-D-Bus-Name ist `org.tizen.tv.ffaudio`, Objekt `/org/tizen/tv/ffaudio`, Interface `org.tizen.tv.ffaudio.interface`. Introspektion erfolgte über den zuvor abgefragten eindeutigen Busbesitzer, sodass kein Dienst zur Untersuchung gestartet wurde.

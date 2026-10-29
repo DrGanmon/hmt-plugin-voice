@@ -32,6 +32,8 @@ Die angeleitete Sprachphase lieferte Spitzen von 928 / 994, die Fernsehton-Phase
 
 Der Ruhelauf und der TV-Lauf erhielten je 95.892 Frames, der Sprachlauf 86.328 Frames innerhalb der jeweils sechssekündigen Messschleife. Das entspricht ungefähr 6,0 beziehungsweise 5,4 Sekunden PCM bei 16 kHz. Eine garantiert lückenlose dauerhafte Aufnahme ist damit noch nicht nachgewiesen; dafür sind unter anderem Zeitverhalten und Scheduling länger zu prüfen.
 
+Der darauf aufbauende Referenzton-Test bei HDMI ARC/eARC ist in AUDIO-AEC.md dokumentiert. Ein Stereo-Referenzpfad wurde gefunden; AEC ist noch nicht aktiv.
+
 ## Schlussfolgerungen und Grenzen
 
 - Beide Kanäle zeigen in der angeleiteten Sprachphase höhere Pegel als bei Ruhe. Kein Kanal bietet bislang einen klaren Vorteil für die Stimme gegenüber dem Fernsehton.
