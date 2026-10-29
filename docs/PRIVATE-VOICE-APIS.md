@@ -4,7 +4,7 @@ Diese Befunde stammen aus lesender ELF-Analyse der Dateien des eigenen TVs, aus 
 
 ## Ergebnis
 
-Es existiert ein echter Samsung-Audio-Sharing-Pfad mit zwei 16-kHz-Mikrofonkanälen. Eine kontinuierliche Aufnahme für eigene Aktivierungsworterkennung ist trotzdem noch nicht nachgewiesen. Die direkte SDK-Anfrage scheitert an der Sicherheitszuordnung; der alternative Farfield-Callback lieferte beim Test keine Daten. Für einen dauerhaften Dienst im Standby gibt es konkrete Power-Methoden, aber noch keinen Funktionstest oder Nachweis, dass damit ein sparsamer Standby mit eigenem laufenden Prozess erreichbar wäre.
+Es existiert ein Samsung-Audio-Sharing-Pfad mit zwei 16-kHz-Mikrofonkanälen. Dessen direkte SDK-Anfrage scheitert an der Sicherheitszuordnung; der alternative Farfield-Callback lieferte beim ersten Test keine Daten. Eine anschließende Untersuchung belegt eine feste App-ID-Zulassung im Farfield-Dienst. Als unabhängiger Weg wurde inzwischen der native ALSA-Pfad erfolgreich mit temporärer Prozessgruppe und explizitem PCM-Start getestet: zwei Kanäle bei 16 kHz, ohne Root oder Firmware-Patch. Details stehen in AUDIO-MICROPHONE.md. Sprachverständlichkeit, Aktivierungsworterkennung und ein dauerhafter Dienst im Standby bleiben ungetestet.
 
 ## Audio Sharing
 
@@ -57,7 +57,7 @@ FARFIELD_EXIT=0
 
 Der Test zählte ausschließlich Blöcke und Längen, ohne Audiozeiger zu dereferenzieren, Ton zu speichern oder Ton zu übertragen. Er änderte keinen Energie-, Erkennungs- oder Mikrofonmodus. Die Hauptschleife läuft acht Sekunden, ein zusätzlicher Prozess-Watchdog maximal elf Sekunden. Anschließend wurden die TV-Testdateien gelöscht. Der Nutzer bestätigte unveränderte Netflix-Wiedergabe; HyperTizen lief mit derselben Prozess-ID ohne gemeldete Fehler weiter.
 
-Null Blöcke unterscheiden noch nicht zwischen fehlender Client-Identität, deaktiviertem Mikrofon, einem inaktiven Erkennungspfad oder einer zustandsabhängigen Weiterleitung. Der nächste Callback-Test müsste insbesondere die interne Message-Port-Registrierung und Dienstantworten prüfen. Nicht einfach eine unbekannte `set_recognition_state`-Zahl durchprobieren.
+Beim ersten Test waren die Gründe für null Blöcke noch offen. Die nachfolgende statische Prüfung der Registrierungslogik fand eine feste Zulassung für `org.tizen.multi-assistant-service` und `com.samsung.tv.digitalbutler-app`: andere IDs werden mit „App registration failed“ abgewiesen. Dies ist eine konkrete Einschränkung unabhängig vom lokalen Rückgabecode 0. Es wurde keine Samsung-ID nachgeahmt und keine Zulassungsliste geändert. Der unabhängige ALSA-Pfad ist deshalb der aktuell besser belegte Weg. Nicht einfach eine unbekannte `set_recognition_state`-Zahl durchprobieren.
 
 `farfield_voice_set_power_state(int)` und `farfield_voice_set_recognition_state(int)` erzeugen JSON `{"value":...}` für den Farfield-Dienst. Die Zuordnung der Zahlen darf nicht aus dem Namen geraten werden. Die hier vorliegenden Implementierungen von `farfield_voice_set_poweroff`, `farfield_voice_set_sensivity`, `farfield_voice_bypass_trigger`, `farfield_voice_cancel` und den Event-Callback-Wrappern enthalten lediglich Deprecated-Meldungen. Sie sind kein verwendbarer Ersatz für eine eigene Aktivierungswortfunktion.
 

@@ -1,5 +1,7 @@
 # Mikrofon und Standby: Diagnose
 
+**Aktualisierung:** Der hier zuerst gescheiterte direkte Mikrofonzugriff wurde anschließend mit temporärer `soundpath`-Prozessgruppe und explizitem ALSA-Start erfolgreich getestet. Siehe AUDIO-MICROPHONE.md. Die nachfolgenden Erstbefunde und der Standby-Neustart bleiben als Diagnosehistorie erhalten.
+
 Diagnose auf dem vorhandenen Tizen-6-TV, SDK-Benutzer UID 901. Vor dem Test bestätigte der Nutzer laufende Netflix-Wiedergabe und erlaubte einen begrenzten Pegeltest ohne Tondatei. Ein Standby-Test wurde separat freigegeben; vorangehende App und die Einschränkung bei der Filmpositions-Wiederherstellung wurden ausdrücklich geklärt. Diese Freigaben gelten nicht automatisch für spätere Testläufe; immer AGENTS.md beachten.
 
 ## Audio-Geräte und erster Pegeltest
@@ -30,4 +32,4 @@ Wake-on-LAN machte die TV-API wieder erreichbar, sie meldete jedoch weiterhin St
 
 Die Kernel-Uptime vor und nach dem Zyklus belegt einen Neustart des Hauptsystems. Ein eigener normaler Userspace-Prozess kann diesen getesteten Zyklus daher nicht durchgehend weiterlaufen. Das beweist nicht, dass jede mögliche Bereitschaftskonfiguration dieses TVs identisch arbeitet; spezielle Sprach-/Standby-Hardware wurde nicht untersucht. Die temporären Meter-DLL-/Konfigurationsdateien wurden wieder entfernt.
 
-Aktueller Stand: Ein kontinuierlicher Mikrofonstream ist noch nicht nachgewiesen; ein dauerhafter eigener Wake-Word-Dienst im getesteten Standby ist nicht gegeben. Der konkrete weitere Ansatz ist die lesende Analyse des Farfield-Message-Port-Protokolls und der Audio-Callback-Signaturen. Ein weiterer Test dieser Schnittstellen oder ein anderer Bereitschaftsmodus benötigt erneut die passende ausdrückliche Freigabe. Es wurde keine dauerhafte Änderung an TV-Power-, Audio- oder Sprachkonfiguration vorgenommen.
+Stand nach diesem ersten Diagnoselauf (durch AUDIO-MICROPHONE.md beim Mikrofonzugriff inzwischen ergänzt): Ein kontinuierlicher Mikrofonstream war noch nicht nachgewiesen; ein dauerhafter eigener Wake-Word-Dienst im getesteten Standby ist nicht gegeben. Der konkrete weitere Ansatz ist die lesende Analyse des Farfield-Message-Port-Protokolls und der Audio-Callback-Signaturen. Ein weiterer Test dieser Schnittstellen oder ein anderer Bereitschaftsmodus benötigt erneut die passende ausdrückliche Freigabe. Es wurde keine dauerhafte Änderung an TV-Power-, Audio- oder Sprachkonfiguration vorgenommen.
