@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.IO;
 using System.Globalization;
+using System.Text.Json;
 class AudioProbe {
  const string Lib="libasound.so.2";
  [DllImport(Lib)] static extern int snd_pcm_open(out IntPtr pcm,string name,int stream,int mode);
@@ -24,9 +25,11 @@ class AudioProbe {
  [DllImport("libc.so.6",SetLastError=true)] static extern int setegid(uint gid);
  static string Error(int e)=>Marshal.PtrToStringAnsi(snd_strerror(e));
  static int Main(string[] args){
-  new Thread(()=>{Thread.Sleep(8000);Environment.Exit(124);}){IsBackground=true}.Start();
-  bool soundpath=args.Length==2&&args[1]=="--soundpath";
-  if(args.Length<1||args.Length>2||args.Length==2&&!soundpath)return 2;
+  if(args.Length==1&&args[0]=="--stats-selftest"){ChannelStats.SelfTest();return 0;}
+  new Thread(()=>{Thread.Sleep(args.Length==3&&args[2]=="--channels"?10000:8000);Environment.Exit(124);}){IsBackground=true}.Start();
+  bool channelTest=args.Length==3&&args[2]=="--channels";
+  bool soundpath=(args.Length==2||channelTest)&&args[1]=="--soundpath";
+  if(args.Length<1||args.Length>3||args.Length>1&&!soundpath||args.Length==3&&!channelTest)return 2;
   string device=args[0];if(device!="hw:2,6"&&device!="hw:2,12"||soundpath&&device!="hw:2,6")return 2;
   uint original=getegid();bool changed=false;
   try {
@@ -39,12 +42,12 @@ class AudioProbe {
     int rc=setegid(target);Console.WriteLine("SETEGID "+rc+" effective="+getegid());
     if(rc!=0)return 8;changed=true;
    }
-   return Measure(device);
+   return Measure(device,channelTest);
   }finally{
    if(changed)Console.WriteLine("RESTORE_EGID "+setegid(original)+" effective="+getegid());
   }
  }
- static int Measure(string device){
+ static int Measure(string device,bool channelTest){
   IntPtr pcm;int rc=snd_pcm_open(out pcm,device,1,1);
   Console.WriteLine("DEVICE "+device+" OPEN "+rc+" "+Error(rc));if(rc<0)return 3;
   try {
@@ -61,15 +64,17 @@ class AudioProbe {
    int state=snd_pcm_state(pcm);Console.WriteLine("STATE_BEFORE_START "+state);
    if(state==2){rc=snd_pcm_start(pcm);Console.WriteLine("PCM_START "+rc+" "+Error(rc));if(rc<0)return 9;}
    Console.WriteLine("STATE_AFTER_START "+snd_pcm_state(pcm));
+   var stats=new ChannelStats((int)channels);var bin=new ChannelStats((int)channels);int binIndex=0;
    var samples=new short[480*channels];long again=0;var clock=Stopwatch.StartNew();long count=0,nonzero=0;double sum=0;int peak=0,errors=0;
-   while(clock.ElapsedMilliseconds<3000){
+   while(clock.ElapsedMilliseconds<(channelTest?6000:3000)){
     int frames=(int)snd_pcm_readi(pcm,samples,(UIntPtr)480).ToInt64();
-    if(frames>0){for(int i=0;i<frames*channels;i++){int v=samples[i];sum+=(double)v*v;peak=Math.Max(peak,Math.Abs(v));if(v!=0)nonzero++;}count+=frames*channels;}
+    if(frames>0){stats.Add(samples,frames);if(channelTest){bin.Add(samples,frames);if(bin.Frames>=rate/2){Console.WriteLine("CHANNEL_BIN "+(++binIndex)+" "+JsonSerializer.Serialize(bin.Snapshot()));bin=new ChannelStats((int)channels);}}for(int i=0;i<frames*channels;i++){int v=samples[i];sum+=(double)v*v;peak=Math.Max(peak,Math.Abs(v));if(v!=0)nonzero++;}count+=frames*channels;}
     else if(frames==-11||frames==0){again++;Thread.Sleep(10);}
     else{Console.WriteLine("READ_ERROR "+frames+" "+Error(frames));if(++errors>2)break;snd_pcm_prepare(pcm);snd_pcm_start(pcm);}
    }
    Console.WriteLine("STATE_FINAL "+snd_pcm_state(pcm)+" AGAIN "+again);
    Console.WriteLine("METER samples="+count+" nonzero="+nonzero+" rms="+(count>0?Math.Sqrt(sum/count):0).ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" peak="+peak+" rate="+rate+" channels="+channels);
+   if(channelTest)Console.WriteLine("CHANNEL_TOTAL "+JsonSerializer.Serialize(stats.Snapshot()));
    return count>0?0:5;
   }finally{snd_pcm_close(pcm);}
  }

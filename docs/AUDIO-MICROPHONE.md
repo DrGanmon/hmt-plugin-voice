@@ -48,10 +48,12 @@ Nach separatem lokalem Build und genehmigtem Staging lautet der Aufruf auf dem T
 /usr/bin/dotnet /home/owner/share/tmp/sdk_tools/AudioProbe.dll hw:2,6 --soundpath
 ```
 
-Der Test läuft höchstens drei Sekunden in der eigentlichen Messschleife; ein Watchdog beendet den gesamten Prozess nach acht Sekunden. Es werden nur Datenmenge, Nichtnull-Anteil, RMS, Spitze und PCM-Zustände ausgegeben. Bei normalem Ende werden Gerät und effektive Gruppe freigegeben. Bei Watchdog-Abbruch beendet das Betriebssystem den gesamten Prozess; kein Gruppenwechsel in anderen Prozessen bleibt zurück.
+Der Standardmodus läuft höchstens drei Sekunden in der eigentlichen Messschleife; ein Watchdog beendet den gesamten Prozess nach acht Sekunden. Der separat freizugebende Modus `--channels` misst sechs Sekunden und hat ein Zehn-Sekunden-Zeitlimit (siehe AUDIO-CHANNELS.md). Es werden nur Datenmenge, Nichtnull-Anteil, RMS, Spitze und PCM-Zustände ausgegeben. Bei normalem Ende werden Gerät und effektive Gruppe freigegeben. Bei Watchdog-Abbruch beendet das Betriebssystem den gesamten Prozess; kein Gruppenwechsel in anderen Prozessen bleibt zurück.
 
 Nach jedem genehmigten Lauf Wiedergabe bestätigen lassen, Gerät als `closed` prüfen und eigene temporäre DLL/deps/runtimeconfig-Dateien wieder entfernen. Beim erfolgreichen Test bestätigte der Nutzer laufendes Netflix mit normalem Bild und Ton. HyperTizen blieb unter derselben PID 5829 aktiv und meldete keine Capture-/Transportfehler. Die privaten Ergebnisse liegen unter `.private/backups/voice-client-identity-*/` und gehören nicht ins Git.
 
 ## Nächster sinnvoller Nachweis
+
+Ein erster Vergleich von Ruhe, angeleiteter Sprachphase und Fernsehton wurde inzwischen durchgeführt; siehe AUDIO-CHANNELS.md. Beide Kanäle reagieren ähnlich, und im kurzen Vergleich war der Fernsehton stärker als die Sprachphase. Sprachverständlichkeit und Erkennung bleiben offen.
 
 Ein kontrollierter Pegelvergleich mit einem Geräusch nahe am TV und definiertem Fernsehton sollte zuerst die Kanalzuordnung und akustische Herkunft bestätigen. Danach lassen sich Kanalwahl, Mono-Konvertierung und Lautstärke beurteilen, bevor ein Wake-Word-Modell integriert wird. Jeder weitere Live-Test benötigt erneut die Zustimmung. Der erfolgreiche Aufnahmeweg löst den separat gemessenen Neustart des Hauptsystems im normalen Standby nicht.
