@@ -19,6 +19,7 @@ class EchoProbe {
   if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();return 0;}
   if(args.Length!=1||(args[0]!="--capture"&&args[0]!="--guided"))return 2;
   bool guided=args[0]=="--guided";
+  if(Environment.GetEnvironmentVariable("HT_ASSIST_URL")!=null&&!guided)return 2;
   new Thread(()=>{Thread.Sleep(guided?55000:35000);Environment.Exit(124);}){IsBackground=true}.Start();
   return guided?GuidedOverlay.Run(cue=>Capture(true,cue)):Capture(false,null);
  }
@@ -66,6 +67,11 @@ class EchoProbe {
      double raw=EchoDsp.Rms(microphone,mi+from,to-from),clean=EchoDsp.Rms(output,from,to-from);
      Console.WriteLine("PHASE_RESULT "+JsonSerializer.Serialize(new{phase=state==0?"tv_only":state==1?"double_talk":"tv_recovery",cueElapsedMs=cueTimes[state],scoredSeconds=(to-from)/16000.0,beforeRms=raw,afterRms=clean,referenceRms=EchoDsp.Rms(ref16,ri+from,to-from),reductionDb=20*Math.Log10(Math.Max(raw,1e-9)/Math.Max(clean,1e-9)),rawOutputCorrelation=EchoDsp.Correlation(microphone,mi,output,from,to-from)}));
     }
+   }
+   if(guided&&Environment.GetEnvironmentVariable("HT_ASSIST_URL")!=null){
+    int begin=Math.Max(0,(int)(cueTimes[1]*16)-mi),end=Math.Min(length,(int)(cueTimes[2]*16)-mi);
+    if(end-begin<16000*7)throw new Exception("speech interval too short");
+    AssistUpload.Send(microphone,mi+begin,output,begin,end-begin);
    }
    Console.WriteLine("RESULT "+JsonSerializer.Serialize(new{microphoneFrames=nm,referenceFrames=nr,microphoneSeconds=nm/16000.0,referenceSeconds=nr/48000.0,frameDurationDifferenceMs=(nm/16000.0-nr/48000.0)*1000,referenceSilent,earlyLagMs=referenceSilent?(double?)null:early.lag*.5,earlyCorrelation=early.correlation,lateLagMs=referenceSilent?(double?)null:late.lag*.5,lateCorrelation=late.correlation,alignedShiftMs=shift/16.0,scoredSeconds=3,beforeRms=before,afterRms=after,referenceRms=refRms,reductionDb=20*Math.Log10(Math.Max(before,1e-9)/Math.Max(after,1e-9)),outputNonSilent=after>1,rawOutputCorrelation=EchoDsp.Correlation(microphone,mi,output,score,length-score),processingMs=compute.Elapsed.TotalMilliseconds}));return 0;
   }catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}
