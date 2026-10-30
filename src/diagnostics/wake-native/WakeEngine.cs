@@ -1,0 +1,119 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+// Streaming openWakeWord feature chain for exact 1280-sample (80 ms) chunks, mirroring openwakeword 0.6.0
+// AudioFeatures._streaming_features and Model.predict. Buffers are bounded to what the chain reads.
+partial class Program {
+ [System.Runtime.InteropServices.DllImport(Lib)] static extern IntPtr TfLiteXNNPackDelegateCreate(IntPtr options);
+ [System.Runtime.InteropServices.DllImport(Lib)] static extern void TfLiteXNNPackDelegateDelete(IntPtr d);
+ [System.Runtime.InteropServices.DllImport(Lib)] static extern void TfLiteInterpreterOptionsAddDelegate(IntPtr o,IntPtr d);
+ sealed class Net:IDisposable{
+  IntPtr model,options,runner,xnnpack;int[] inputDims;
+  public bool Xnnpack=>xnnpack!=IntPtr.Zero;
+  // XNNPACK (when the runtime exports it) is attached explicitly; the C API does not apply it by default.
+  // Not usable for the mel model: the delegate prepares at creation, before the input is resized.
+  public Net(string path,bool useXnnpack=false){
+   if(!File.Exists(path)||new FileInfo(path).Length>16*1024*1024)throw new Exception("model missing or too large");
+   model=TfLiteModelCreateFromFile(path);if(model==IntPtr.Zero)throw new Exception("model load "+Path.GetFileName(path));
+   options=TfLiteInterpreterOptionsCreate();TfLiteInterpreterOptionsSetNumThreads(options,1);
+   if(useXnnpack){try{xnnpack=TfLiteXNNPackDelegateCreate(IntPtr.Zero);}catch(EntryPointNotFoundException){}if(xnnpack!=IntPtr.Zero)TfLiteInterpreterOptionsAddDelegate(options,xnnpack);}
+   runner=TfLiteInterpreterCreate(model,options);if(runner==IntPtr.Zero)throw new Exception("interpreter create");
+   // Tensors are allocated in Resize: the mel model has no usable default input shape.
+  }
+  public void Resize(params int[] dims){
+   if(inputDims!=null&&System.Linq.Enumerable.SequenceEqual(inputDims,dims))return;
+   Check(TfLiteInterpreterResizeInputTensor(runner,0,dims,dims.Length),"resize");Check(TfLiteInterpreterAllocateTensors(runner),"allocate");inputDims=(int[])dims.Clone();
+  }
+  public float[] Run(float[] input,out int[] shape){
+   if(inputDims==null)throw new Exception("Resize before Run");
+   var t=TfLiteInterpreterGetInputTensor(runner,0);if(TfLiteTensorType(t)!=1||Size(t)!=input.Length*4)throw new Exception("input type/size");
+   var bytes=new byte[input.Length*4];Buffer.BlockCopy(input,0,bytes,0,bytes.Length);Check(TfLiteTensorCopyFromBuffer(t,bytes,(UIntPtr)bytes.Length),"copy input");
+   Check(TfLiteInterpreterInvoke(runner),"invoke");
+   var o=TfLiteInterpreterGetOutputTensor(runner,0);if(TfLiteTensorType(o)!=1)throw new Exception("output type");
+   var raw=new byte[Size(o)];Check(TfLiteTensorCopyToBuffer(o,raw,(UIntPtr)raw.Length),"copy output");
+   shape=new int[TfLiteTensorNumDims(o)];for(int i=0;i<shape.Length;i++)shape[i]=TfLiteTensorDim(o,i);
+   var result=new float[raw.Length/4];Buffer.BlockCopy(raw,0,result,0,raw.Length);
+   foreach(var v in result)if(float.IsNaN(v)||float.IsInfinity(v))throw new Exception("nonfinite output");
+   return result;
+  }
+  public void Dispose(){if(runner!=IntPtr.Zero)TfLiteInterpreterDelete(runner);if(options!=IntPtr.Zero)TfLiteInterpreterOptionsDelete(options);if(model!=IntPtr.Zero)TfLiteModelDelete(model);if(xnnpack!=IntPtr.Zero)TfLiteXNNPackDelegateDelete(xnnpack);runner=options=model=xnnpack=IntPtr.Zero;}
+ }
+ sealed class WakeEngine:IDisposable{
+  public const int Chunk=1280,MelBins=32,MelWindow=76,EmbeddingSize=96,ContextSamples=Chunk+3*160;
+  readonly Net mel,embedding,classifier;readonly int featureFrames;
+  readonly short[] raw=new short[ContextSamples];int rawCount;
+  readonly List<float[]> melRows=new List<float[]>();readonly List<float[]> features=new List<float[]>();
+  public int Chunks{get;private set;}
+  public int LastMelFrames{get;private set;}
+  public double MelMs,EmbeddingMs,ClassifierMs;
+  public WakeEngine(string modelDirectory,string wakeModel,int featureFrames=16){
+   mel=new Net(Path.Combine(modelDirectory,"melspectrogram.tflite"));embedding=new Net(Path.Combine(modelDirectory,"embedding_model.tflite"),true);
+   classifier=new Net(Path.Combine(modelDirectory,wakeModel),true);this.featureFrames=featureFrames;classifier.Resize(1,featureFrames,EmbeddingSize);
+   // Reference starts the mel buffer with ones (76 x 32); its random initial feature history is replaced
+   // by zeros here, so scores are only comparable once featureFrames own embeddings exist.
+   for(int i=0;i<MelWindow;i++){var row=new float[MelBins];for(int j=0;j<MelBins;j++)row[j]=1;melRows.Add(row);}
+   for(int i=0;i<featureFrames;i++)features.Add(new float[EmbeddingSize]);
+  }
+  public string Xnnpack=>"embedding="+(embedding.Xnnpack?"on":"off")+",classifier="+(classifier.Xnnpack?"on":"off");
+  public float[] LastEmbedding=>features[features.Count-1];
+  public float[][] LastMel(){var r=new float[LastMelFrames][];for(int i=0;i<LastMelFrames;i++)r[i]=melRows[melRows.Count-LastMelFrames+i];return r;}
+  public float Process(short[] chunk){
+   if(chunk.Length!=Chunk)throw new ArgumentException("chunk must be 1280 samples");
+   // Keep the last 1760 samples: the reference feeds 1280 new samples plus 3 hops of context to the mel model.
+   int keep=Math.Min(rawCount,ContextSamples-Chunk);Array.Copy(raw,rawCount-keep,raw,0,keep);Array.Copy(chunk,0,raw,keep,Chunk);rawCount=keep+Chunk;
+   var input=new float[rawCount];for(int i=0;i<rawCount;i++)input[i]=raw[i];
+   var timer=Stopwatch.StartNew();mel.Resize(1,rawCount);var spec=mel.Run(input,out var shape);MelMs+=timer.Elapsed.TotalMilliseconds;
+   int frames=spec.Length/MelBins;if(frames*MelBins!=spec.Length||shape[shape.Length-1]!=MelBins)throw new Exception("mel shape");
+   for(int f=0;f<frames;f++){var row=new float[MelBins];for(int j=0;j<MelBins;j++)row[j]=spec[f*MelBins+j]/10+2;melRows.Add(row);}
+   if(melRows.Count>MelWindow)melRows.RemoveRange(0,melRows.Count-MelWindow);LastMelFrames=Math.Min(frames,MelWindow);
+   var window=new float[MelWindow*MelBins];for(int f=0;f<MelWindow;f++)Array.Copy(melRows[f],0,window,f*MelBins,MelBins);
+   timer.Restart();embedding.Resize(1,MelWindow,MelBins,1);var emb=embedding.Run(window,out _);EmbeddingMs+=timer.Elapsed.TotalMilliseconds;
+   if(emb.Length!=EmbeddingSize)throw new Exception("embedding shape");
+   features.Add(emb);if(features.Count>featureFrames)features.RemoveRange(0,features.Count-featureFrames);
+   var context=new float[featureFrames*EmbeddingSize];for(int f=0;f<featureFrames;f++)Array.Copy(features[f],0,context,f*EmbeddingSize,EmbeddingSize);
+   timer.Restart();var score=classifier.Run(context,out _);ClassifierMs+=timer.Elapsed.TotalMilliseconds;
+   if(score.Length!=1)throw new Exception("classifier shape");
+   Chunks++;
+   // Model.predict reports 0 until five predictions are buffered.
+   return Chunks<=5?0:score[0];
+  }
+  public void Dispose(){mel.Dispose();embedding.Dispose();classifier.Dispose();}
+ }
+ // Streams the signal `passes` times and prints per-chunk check values (first pass) plus timing statistics.
+ // The same output on host and TV allows a cross-architecture comparison without transferring audio.
+ static void Benchmark(string pcmPath,int passes){
+  var bytes=File.ReadAllBytes(pcmPath);if(bytes.Length>16000*2*60)throw new Exception("input too large");
+  var samples=new short[bytes.Length/2];Buffer.BlockCopy(bytes,0,samples,0,samples.Length*2);
+  var ci=System.Globalization.CultureInfo.InvariantCulture;var times=new List<double>();var chunk=new short[WakeEngine.Chunk];float max=0;
+  var process=Process.GetCurrentProcess();var cpuStart=process.TotalProcessorTime;var wall=Stopwatch.StartNew();
+  using var engine=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");
+  for(int pass=0;pass<passes;pass++)
+   for(int start=0;start+WakeEngine.Chunk<=samples.Length;start+=WakeEngine.Chunk){
+    Array.Copy(samples,start,chunk,0,chunk.Length);var timer=Stopwatch.StartNew();float score=engine.Process(chunk);times.Add(timer.Elapsed.TotalMilliseconds);max=Math.Max(max,score);
+    if(pass==0){double sum=0;foreach(var v in engine.LastEmbedding)sum+=v;Console.WriteLine("CHECK "+(engine.Chunks-1)+" "+score.ToString("R",ci)+" "+sum.ToString("R",ci));}
+   }
+  wall.Stop();process.Refresh();var cpu=(process.TotalProcessorTime-cpuStart).TotalMilliseconds;
+  var sorted=times.ToArray();Array.Sort(sorted);Func<double,double> q=f=>sorted[Math.Min(sorted.Length-1,(int)(f*sorted.Length))];
+  double audioMs=times.Count*80.0;
+  Console.WriteLine("CHAIN_SUMMARY xnnpack="+engine.Xnnpack+" chunks="+times.Count+" audio_s="+(audioMs/1000).ToString("0.0",ci)+" max_score="+max.ToString("0.0000",ci)+" p50_ms="+q(0.5).ToString("0.00",ci)+" p95_ms="+q(0.95).ToString("0.00",ci)+" max_ms="+sorted[sorted.Length-1].ToString("0.00",ci)
+   +" mel_ms_avg="+(engine.MelMs/times.Count).ToString("0.00",ci)+" embedding_ms_avg="+(engine.EmbeddingMs/times.Count).ToString("0.00",ci)+" classifier_ms_avg="+(engine.ClassifierMs/times.Count).ToString("0.00",ci)
+   +" wall_ms="+wall.Elapsed.TotalMilliseconds.ToString("0",ci)+" cpu_ms="+cpu.ToString("0",ci)+" realtime_load="+(cpu/audioMs).ToString("0.000",ci)+" peak_rss_kb="+(process.PeakWorkingSet64/1024));
+ }
+ static void Chain(string pcmPath,string outPath){
+  var bytes=File.ReadAllBytes(pcmPath);if(bytes.Length>16000*2*600)throw new Exception("input too large");
+  var samples=new short[bytes.Length/2];Buffer.BlockCopy(bytes,0,samples,0,samples.Length*2);
+  var ci=System.Globalization.CultureInfo.InvariantCulture;
+  using var engine=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");using var w=new StreamWriter(outPath);
+  w.Write("{\"implementation\":\"WakeEngine\",\"chunks\":[");var chunk=new short[WakeEngine.Chunk];float max=0;var total=Stopwatch.StartNew();
+  for(int start=0;start+WakeEngine.Chunk<=samples.Length;start+=WakeEngine.Chunk){
+   Array.Copy(samples,start,chunk,0,chunk.Length);float score=engine.Process(chunk);max=Math.Max(max,score);
+   if(start>0)w.Write(",");
+   w.Write("{\"score\":"+score.ToString("R",ci)+",\"mel\":[");var rows=engine.LastMel();
+   for(int r=0;r<rows.Length;r++){if(r>0)w.Write(",");w.Write("["+string.Join(",",Array.ConvertAll(rows[r],v=>v.ToString("R",ci)))+"]");}
+   w.Write("],\"embedding\":["+string.Join(",",Array.ConvertAll(engine.LastEmbedding,v=>v.ToString("R",ci)))+"]}");
+  }
+  w.Write("]}");
+  Console.WriteLine("CHAIN chunks="+engine.Chunks+" max_score="+max.ToString("0.0000",ci)+" total_ms="+total.Elapsed.TotalMilliseconds.ToString("0.0",ci)+" mel_ms="+engine.MelMs.ToString("0.0",ci)+" embedding_ms="+engine.EmbeddingMs.ToString("0.0",ci)+" classifier_ms="+engine.ClassifierMs.ToString("0.0",ci));
+ }
+}
