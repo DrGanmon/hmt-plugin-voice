@@ -4,7 +4,7 @@
 
 Ein unabhängiger Referenztonpfad ist auf dem untersuchten TV nachgewiesen. `hw:0,5` liefert bei Netflix-Wiedergabe Stereo-PCM mit 48 kHz. Bei pausiertem Netflix lieferte derselbe Pfad ausschließlich Nullen, obwohl der Nutzer für den angeleiteten Vergleich sprechen sollte. Das passt zu einer digitalen Wiedergabereferenz und unterscheidet diesen Eingang vom bereits geprüften Raum-Mikrofon `hw:2,6` (Stereo, 16 kHz).
 
-Der Nutzer hört über eine Soundbar beziehungsweise einen Receiver an HDMI ARC/eARC. Eine AEC-Verarbeitung wurde noch nicht aktiviert oder gemessen. Ein separater Aufnahmeprozess, der die Referenz kennt, ist nicht automatisch bereits ein Echo-Canceller. Der getestete Wiedergabefall darf nicht pauschal auf alle Quellen, Audioformate, Passthrough-Modi und Ausgangseinstellungen übertragen werden.
+Der Nutzer hört über eine Soundbar beziehungsweise einen Receiver an HDMI ARC/eARC. Ein späterer, separat genehmigter SpeexDSP-Test hat inzwischen 16,62 dB Absenkung im Fernsehton-Abschnitt und 0,88 dB Pegelverlust in einer getrennten Sprachphase ergeben; siehe AUDIO-AEC-TEST.md. Es ist weiterhin kein AEC-Dauerdienst aktiv. Ein separater Aufnahmeprozess, der die Referenz kennt, ist für sich allein kein Echo-Canceller. Der getestete Wiedergabefall darf nicht pauschal auf alle Quellen, Audioformate, Passthrough-Modi und Ausgangseinstellungen übertragen werden.
 
 ## Native Samsung-Vorverarbeitung
 
@@ -52,9 +52,11 @@ Auf dem TV ist `libspeexdsp.so.1` vorhanden. Die lesende Symbolprüfung bestäti
 - `speex_echo_state_init`, `speex_echo_state_init_mc`, `speex_echo_cancellation`, `speex_echo_ctl`, `speex_echo_state_destroy`;
 - `speex_resampler_init`, `speex_resampler_process_int` und interleavte Resampler-Funktionen.
 
-Die Bibliothek wurde in dieser Untersuchung nicht für eine AEC-Verarbeitung aufgerufen. Die Symbole belegen eine verfügbare Implementierung, nicht ihre gemessene Wirksamkeit auf diesem TV. Eine eigene Implementierung könnte den bereits zugänglichen zweikanaligen Referenzton nutzen und wäre weniger an Samsungs sechskanalige interne Referenzbelegung gebunden.
+In der ursprünglichen Bestandsaufnahme wurde die Bibliothek nicht für AEC aufgerufen; der anschließende begrenzte Live-Test ist in AUDIO-AEC-TEST.md dokumentiert. Die Symbole belegen eine verfügbare Implementierung, nicht ihre gemessene Wirksamkeit auf diesem TV. Eine eigene Implementierung könnte den bereits zugänglichen zweikanaligen Referenzton nutzen und wäre weniger an Samsungs sechskanalige interne Referenzbelegung gebunden.
 
-## Nächster Test vor einer Integration
+## Anforderungen vor einer dauerhaften Integration
+
+Ein erster zeitlich abgeglichener RAM-Test wurde inzwischen durchgeführt (AUDIO-AEC-TEST.md). Laufender Betrieb, gleichzeitige Nutzersprache mit TV-Ton und Erkennungsqualität bleiben offen. Die folgenden Punkte gelten weiterhin für eine Integration:
 
 Zuerst sind Mikrofon und Referenz gleichzeitig mit bekannten Zeitbeziehungen zu erfassen und die Verzögerung beziehungsweise Clock-Drift zu bestimmen. Mikrofon läuft hier mit 16 kHz, Referenz mit 48 kHz: Resampling muss gefiltert und zustandsbehaftet erfolgen. Einfach Samples zu subtrahieren oder jeden dritten Referenzwert zu nehmen ist kein nachgewiesener Echo-Canceller.
 
