@@ -16,9 +16,13 @@ class EchoProbe {
  [DllImport("libc.so.6",SetLastError=true)] static extern int setegid(uint gid);
  static void Check(int code,string action){if(code<0)throw new Exception(action+" "+code);}
  static int Main(string[] args){
-  if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();return 0;}
-  if(args.Length!=1||args[0]!="--capture")return 2;
-  new Thread(()=>{Thread.Sleep(35000);Environment.Exit(124);}){IsBackground=true}.Start();
+  if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();return 0;}
+  if(args.Length!=1||(args[0]!="--capture"&&args[0]!="--guided"))return 2;
+  bool guided=args[0]=="--guided";
+  new Thread(()=>{Thread.Sleep(guided?55000:35000);Environment.Exit(124);}){IsBackground=true}.Start();
+  return guided?GuidedOverlay.Run(cue=>Capture(true,cue)):Capture(false,null);
+ }
+ static int Capture(bool guided,Action<int> cue){
   uint original=getegid();bool changed=false;IntPtr mic=IntPtr.Zero,reference=IntPtr.Zero;
   try{
    ulong caps=0;foreach(var line in File.ReadLines("/proc/self/status"))if(line.StartsWith("CapEff:"))caps=ulong.Parse(line.Substring(7).Trim(),NumberStyles.HexNumber);
@@ -28,10 +32,13 @@ class EchoProbe {
    Check(snd_pcm_open(out mic,"hw:2,6",1,1),"open microphone");Check(snd_pcm_set_params(mic,2,3,2,16000,0,100000),"microphone params");
    Check(snd_pcm_open(out reference,"hw:0,5",1,1),"open reference");Check(snd_pcm_set_params(reference,2,3,2,48000,0,100000),"reference params");
    // Fixed upper bounds; raw PCM exists only in this process's memory.
-   var m=new short[16000*2*14];var r=new short[48000*2*14];var chunk=new short[960*2];int nm=0,nr=0;int[] empty=new int[2];
-   Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");Console.WriteLine("CAPTURE_STARTED duration_s=12");Console.Out.Flush();
-   var clock=Stopwatch.StartNew();
-   while(clock.ElapsedMilliseconds<12000){
+   int durationMs=guided?GuidedPlan.DurationMs:12000,capacitySeconds=guided?24:14;
+   var m=new short[16000*2*capacitySeconds];var r=new short[48000*2*capacitySeconds];var chunk=new short[960*2];int nm=0,nr=0;int[] empty=new int[2];
+   var cueTimes=new System.Collections.Generic.List<double>();if(guided)cue(0);
+   Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");Console.WriteLine("CAPTURE_STARTED duration_s="+(durationMs/1000));Console.Out.Flush();
+   var clock=Stopwatch.StartNew();int phase=0;if(guided)cueTimes.Add(0);
+   while(clock.ElapsedMilliseconds<durationMs){
+    if(guided){int next=GuidedPlan.Phase((int)clock.ElapsedMilliseconds);if(next!=phase&&next<3){cue(next);phase=next;cueTimes.Add(clock.Elapsed.TotalMilliseconds);Console.WriteLine("CUE "+phase+" elapsed_ms="+clock.ElapsedMilliseconds);}}
     bool received=false;
     for(int source=0;source<2;source++){
      int n=(int)snd_pcm_readi(source==0?mic:reference,chunk,(UIntPtr)960).ToInt64();
@@ -39,8 +46,10 @@ class EchoProbe {
      else if(n==-11||n==0)empty[source]++;else throw new Exception("PCM discontinuity "+source+" "+n);
     }if(!received)Thread.Sleep(1);
    }
+   if(guided)cue(3);
    snd_pcm_close(mic);mic=IntPtr.Zero;snd_pcm_close(reference);reference=IntPtr.Zero;Check(setegid(original),"restore group");changed=false;Console.WriteLine("CAPTURE_CLOSED group_restored=True");Console.Out.Flush();
-   if(nm<16000*9||nr<48000*9)throw new Exception("insufficient simultaneous audio");
+   if(guided&&cueTimes.Count!=3)throw new Exception("overlay phase missed");
+   if(nm<16000*(durationMs/1000-3)||nr<48000*(durationMs/1000-3))throw new Exception("insufficient simultaneous audio");
    var microphone=EchoDsp.Mono(m,nm);var ref16=EchoDsp.Resample(EchoDsp.Mono(r,nr),48000,16000);m=null;r=null;
    var ml=EchoDsp.Resample(microphone,16000,2000);var rl=EchoDsp.Resample(ref16,16000,2000);int usable=Math.Min(ml.Length,rl.Length);
    bool referenceSilent=EchoDsp.Rms(ref16,0,ref16.Length)==0;
@@ -50,6 +59,14 @@ class EchoProbe {
    if(length<16000*8)throw new Exception("insufficient aligned audio");var output=new short[length];var a=new short[160];var b=new short[160];var c=new short[160];
    var compute=Stopwatch.StartNew();using(var echo=new EchoDsp.Canceller())for(int at=0;at<length;at+=160){Array.Copy(microphone,mi+at,a,0,160);Array.Copy(ref16,ri+at,b,0,160);echo.Run(a,b,c);Array.Copy(c,0,output,at,160);}compute.Stop();
    int score=length-16000*3;double before=EchoDsp.Rms(microphone,mi+score,length-score),after=EchoDsp.Rms(output,score,length-score),refRms=EchoDsp.Rms(ref16,ri+score,length-score);
+   if(guided){
+    for(int state=0;state<3;state++){
+     double begin=cueTimes[state]+1000,end=(state+1<cueTimes.Count?cueTimes[state+1]:durationMs)-750;
+     int from=Math.Max(0,(int)(begin*16)-mi),to=Math.Min(length,(int)(end*16)-mi);if(to-from<8000)throw new Exception("guided phase too short");
+     double raw=EchoDsp.Rms(microphone,mi+from,to-from),clean=EchoDsp.Rms(output,from,to-from);
+     Console.WriteLine("PHASE_RESULT "+JsonSerializer.Serialize(new{phase=state==0?"tv_only":state==1?"double_talk":"tv_recovery",cueElapsedMs=cueTimes[state],scoredSeconds=(to-from)/16000.0,beforeRms=raw,afterRms=clean,referenceRms=EchoDsp.Rms(ref16,ri+from,to-from),reductionDb=20*Math.Log10(Math.Max(raw,1e-9)/Math.Max(clean,1e-9)),rawOutputCorrelation=EchoDsp.Correlation(microphone,mi,output,from,to-from)}));
+    }
+   }
    Console.WriteLine("RESULT "+JsonSerializer.Serialize(new{microphoneFrames=nm,referenceFrames=nr,microphoneSeconds=nm/16000.0,referenceSeconds=nr/48000.0,frameDurationDifferenceMs=(nm/16000.0-nr/48000.0)*1000,referenceSilent,earlyLagMs=referenceSilent?(double?)null:early.lag*.5,earlyCorrelation=early.correlation,lateLagMs=referenceSilent?(double?)null:late.lag*.5,lateCorrelation=late.correlation,alignedShiftMs=shift/16.0,scoredSeconds=3,beforeRms=before,afterRms=after,referenceRms=refRms,reductionDb=20*Math.Log10(Math.Max(before,1e-9)/Math.Max(after,1e-9)),outputNonSilent=after>1,rawOutputCorrelation=EchoDsp.Correlation(microphone,mi,output,score,length-score),processingMs=compute.Elapsed.TotalMilliseconds}));return 0;
   }catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}
   finally{if(mic!=IntPtr.Zero)snd_pcm_close(mic);if(reference!=IntPtr.Zero)snd_pcm_close(reference);if(changed)Console.WriteLine("RESTORE_GROUP "+setegid(original));}

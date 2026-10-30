@@ -80,10 +80,12 @@ Nach erneuter Freigabe pausierte der Nutzer YouTube und sollte zwölf Sekunden n
 
 Der Nutzsignalpegel blieb weitgehend erhalten. Das Signal blieb jedoch nicht mathematisch unverändert; die Statistik beweist weder perfekte Klangtreue noch Sprachverständlichkeit oder Erkennungsrate. Eine unabhängige Bewertung des gesprochenen Inhalts erfolgte nicht, da keine Audioausgabe/-speicherung/-übertragung vorgesehen war.
 
+Ein späterer, separat genehmigter Versuch mit gleichzeitigem Fernsehton und angeleiteter Sprache sowie sichtbaren Sprechhinweisen ist in AUDIO-AEC-GUIDED.md dokumentiert. Er bestätigt die zeitliche Bedienführung; aus den Mischsignal-Pegeln allein folgt weiterhin keine Sprachverständlichkeit.
+
 ## Grenzen und nächster Nachweis
 
 - Eine deutliche Absenkung bei Fernsehton allein und geringer Pegelverlust in der separaten Sprachphase sind nachgewiesen.
-- Gleichzeitiges Sprechen bei laufendem Fernsehton muss noch separat geprüft werden. Die zweite Live-Messung beweist diesen Fall nicht.
+- Die zweite hier dokumentierte Live-Messung beweist gleichzeitiges Sprechen bei laufendem TV nicht. Der spätere geführte Versuch erfasst diesen Fall, seine Pegelstatistik ersetzt aber keinen Erkennungs-/Verständlichkeitstest (AUDIO-AEC-GUIDED.md).
 - Der Test setzt identische nominale Samplingraten und einen festen ermittelten Versatz voraus. Ein Dauerdienst muss tatsächliche Clock-Drift und Frame-Verluste behandeln; die zwölfsekündigen Messungen reichen dafür nicht aus.
 - Die Referenz wurde mono gemischt. Andere Inhalte, Stereo-/Mehrkanalbelegung, HDMI-/Passthrough-/Soundbar-Modi oder geänderte Latenzen können andere Ergebnisse liefern.
 - Aktivierungsworterkennung, Spracherkennung, Home-Assistant-Anbindung und Standby-Betrieb sind noch nicht integriert.
