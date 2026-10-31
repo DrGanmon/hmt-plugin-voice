@@ -412,3 +412,15 @@ LIVE_SUMMARY hits=2 max_score=0.9728 max_behind_s=0.17 p50_ms=21.2
 Erkannter Text (faster-whisper de, nur STT, keine Intents/Befehle/TTS): AEC-Spur **„Wie spät ist das?“** (gesprochen war sinngemäß „Wie spät ist es?“); Rohspur „Ich bin das das. Ja, für ein Haus ist das nicht zu schlecht. …“ – überwiegend TV-Ton. Ohne Echo-Unterdrückung wäre die Frage nicht verwertbar. Der Nutzer sagte zweimal „Okay Nabu“; beide wurden erkannt (2 von 2, kein Fehlalarm). Der zweite Treffer wurde nur angezeigt (eine Übergabe je Lauf). Danach alle Dateien inklusive URL-Datei entfernt, Empfänger geschlossen, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID. Transkript privat unter `.private/backups/assist-recognition.json`.
 
 Damit ist die gewünschte Reihenfolge erstmals vollständig gezeigt: Wake Word auf dem TV → Trefferanzeige → begrenztes Sprachfenster → Home-Assistant-Spracherkennung. Noch offen für den echten Betrieb: direkter TV→HA-Weg ohne Testempfänger (Token-Handhabung), Ausführung von Befehlen und Antwort (bewusste Entscheidung des Nutzers, lokaler Agent oder Claude), Dauerbetrieb und Autostart.
+
+### Antwortausgabe und Absenkung der laufenden App (lesend geprüft, nicht gebaut)
+
+Lesende Prüfung am TV (31.10.2026, YouTube lief, nichts gestartet): Vorhanden sind `libcapi-media-sound-manager.so.0.6.30` mit `sound_manager_create_stream_ducking`, `…activate_ducking`, `…deactivate_ducking`, `…destroy_stream_ducking`, `sound_manager_create_stream_information`, `sound_manager_acquire_focus`; `libcapi-media-audio-io.so.0.5.38` mit `audio_out_create_new`, `audio_out_prepare`, `audio_out_write`, `audio_out_set_sound_stream_info`, `audio_out_destroy`; `libcapi-media-wav-player.so.0.3.3` mit `wav_player_start_new`/`wav_player_stop`; .NET-Assemblies `Tizen.Multimedia.AudioIO` und `Tizen.Multimedia.MediaPlayer`. Das belegt nur vorhandene Exporte, nicht deren Nutzbarkeit im App-Kontext (Privilegien, Verhalten von YouTube bei Fokus/Ducking, Ausgabe über ARC-Soundbar).
+
+Geplante Stufen, jeweils mit eigener Freigabe:
+
+1. Kurze Piper-Antwort (auf dem Rechner erzeugt, als Datei im Testpaket bzw. über `sdk_tools`) in der Test-App abspielen, ohne Absenkung: Ausgabe über die Soundbar? Läuft YouTube weiter (Audiofokus)?
+2. Absenkung nur für die Dauer der Antwort über Sound-Manager-Ducking (Privileg `http://tizen.org/privilege/volume.set` ins Testpaket); Rückkehr garantiert im `finally` und per Watchdog, keine Änderung der System- oder Soundbar-Lautstärke.
+3. Prüfen, dass die eigene Antwort über die AEC-Referenz unterdrückt wird und kein Wake Word auslöst.
+
+Risiken: Lautstärke/Audiofokus gelten als potenziell unterbrechend; vorher klären, wie YouTube reagiert (leiser, Pause, Fokusverlust) und wie der vorherige Zustand wiederhergestellt wird.
