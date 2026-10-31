@@ -18,6 +18,7 @@ partial class EchoProbe {
  static void Check(int code,string action){if(code<0)throw new Exception(action+" "+code);}
  static int Main(string[] args){
   if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();LivePlan.SelfTest();HaAssistant.SelfTest();return 0;}
+  if(args.Length==1&&args[0]=="--list-pipelines")return HaAssistant.ListPipelines();
   if(args.Length==4&&args[0]=="--ha-host-conversation")return HaAssistant.HostConversationTest(args[1],args[2],args[3]);
   if(args.Length==4&&args[0]=="--ha-host-test")return HaAssistant.HostTest(args[1],args[2],args[3]);
   // Persistent service started by the helper; ends via the stop file or a signal, no fixed duration.

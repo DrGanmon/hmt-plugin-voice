@@ -52,23 +52,40 @@ sealed class HaAssistant {
   var audio=a.SpeakAsync(second.Speech,cancel).GetAwaiter().GetResult();Console.WriteLine("HOST_AUDIO seconds="+((audio?.Length??0)/32000.0).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture));
   return 0;
  }
- public static HaAssistant TryLoad(){
+ public const string MetaPath="/home/owner/share/tmp/sdk_tools/ht-assistant-meta.json";
+ // The token comes from the 0600 file of the SDK user; address and pipeline from the non-secret metadata the helper
+ // can change without the token (fallback: older combined file). pipelineOptional allows listing pipelines.
+ public static HaAssistant TryLoad(bool pipelineOptional=false){
   if(!File.Exists(ConfigPath))return null;
-  using var doc=JsonDocument.Parse(File.ReadAllText(ConfigPath));var r=doc.RootElement;
-  string url=r.GetProperty("ha_url").GetString().TrimEnd('/'),tok=r.GetProperty("token").GetString(),id=r.GetProperty("pipeline_id").GetString();
-  if(!Regex.IsMatch(url,@"^https?://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")||!Regex.IsMatch(tok,@"^[A-Za-z0-9._-]{20,512}$")||!Regex.IsMatch(id,@"^[A-Za-z0-9]{1,64}$"))throw new Exception("assistant config invalid");
+  string url,tok,id;
+  using(var doc=JsonDocument.Parse(File.ReadAllText(ConfigPath))){var r=doc.RootElement;tok=r.GetProperty("token").GetString();url=Str(r,"ha_url");id=Str(r,"pipeline_id");}
+  if(File.Exists(MetaPath))using(var meta=JsonDocument.Parse(File.ReadAllText(MetaPath))){var m=meta.RootElement;url=Str(m,"ha_url")??url;id=Str(m,"pipeline_id")??id;}
+  url=(url??"").TrimEnd('/');id??="";
+  if(!Regex.IsMatch(url,@"^https?://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")||!Regex.IsMatch(tok,@"^[A-Za-z0-9._-]{20,512}$")||!(pipelineOptional&&id.Length==0||Regex.IsMatch(id,@"^[A-Za-z0-9]{1,64}$")))throw new Exception("assistant config invalid");
   return new HaAssistant(url,tok,id);
  }
- // Resolves the host (falling back to HT_HA_ADDRESS from the launcher's shell), connects once, authenticates and
- // loads the pipeline's TTS settings before the microphone opens; this also JIT-compiles the network code so the
- // capture loop is not starved later.
- public void Prepare(){
+ void Resolve(){
   var uri=new Uri(baseUrl);string host=uri.Host;connectBase=baseUrl;
-  if(System.Net.IPAddress.TryParse(host,out _)){}
-  else{
-   try{var ip=Array.Find(System.Net.Dns.GetHostAddresses(host),a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork);if(ip==null)throw new Exception("no IPv4");connectBase=uri.Scheme+"://"+ip+":"+uri.Port;Console.WriteLine("HA_RESOLVE dns "+ip);}
-   catch(Exception e){var env=Environment.GetEnvironmentVariable("HT_HA_ADDRESS");if(env==null||!System.Net.IPAddress.TryParse(env.Trim(),out var fallback))throw new Exception("cannot resolve "+host+" ("+e.GetType().Name+")");connectBase=uri.Scheme+"://"+fallback+":"+uri.Port;Console.WriteLine("HA_RESOLVE fallback "+fallback);}
-  }
+  if(System.Net.IPAddress.TryParse(host,out _))return;
+  try{var ip=Array.Find(System.Net.Dns.GetHostAddresses(host),a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork);if(ip==null)throw new Exception("no IPv4");connectBase=uri.Scheme+"://"+ip+":"+uri.Port;Console.WriteLine("HA_RESOLVE dns "+ip);}
+  catch(Exception e){var env=Environment.GetEnvironmentVariable("HT_HA_ADDRESS");if(env==null||!System.Net.IPAddress.TryParse(env.Trim(),out var fallback))throw new Exception("cannot resolve "+host+" ("+e.GetType().Name+")");connectBase=uri.Scheme+"://"+fallback+":"+uri.Port;Console.WriteLine("HA_RESOLVE fallback "+fallback);}
+ }
+ // For the setup page: lists pipelines with the stored token, so the browser never needs it again.
+ public static int ListPipelines(){
+  try{
+   var a=TryLoad(true);if(a==null)throw new Exception("no token stored");a.Resolve();
+   using var cancel=new CancellationTokenSource(10000);
+   var json=a.Session(async(send,receive)=>{
+    await send(new{id=1,type="assist_pipeline/pipeline/list"});var r=await receive();if(!r.GetProperty("success").GetBoolean())throw new Exception("pipelines not available");
+    var res=r.GetProperty("result");var list=new System.Collections.Generic.List<object>();
+    foreach(var p in res.GetProperty("pipelines").EnumerateArray())list.Add(new{id=Str(p,"id"),name=Str(p,"name"),stt_engine=Str(p,"stt_engine"),conversation_engine=Str(p,"conversation_engine"),tts_engine=Str(p,"tts_engine")});
+    return JsonSerializer.Serialize(new{pipelines=list,preferred_pipeline=Str(res,"preferred_pipeline")});
+   },cancel.Token).GetAwaiter().GetResult();
+   Console.WriteLine("HT_PIPELINES "+json);return 0;
+  }catch(Exception e){Console.WriteLine("HT_PIPELINES_ERROR "+e.Message);return 1;}
+ }
+ public void Prepare(){
+  Resolve();
   using var cancel=new CancellationTokenSource(10000);
   Session(async(send,receive)=>{
    await send(new{id=1,type="assist_pipeline/pipeline/get",pipeline_id=pipeline});
