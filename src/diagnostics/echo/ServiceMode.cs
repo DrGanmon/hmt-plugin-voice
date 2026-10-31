@@ -16,7 +16,7 @@ static class ServicePaths {
  public const string Stream=Stage+"ht-wake-stream",Hits=Stage+"ht-wake-live-hits.txt",Settings=Stage+"ht-voice-settings.json";
  // On-device diagnosis: on request the last 30 s of three tracks are written for the wake word app to score;
  // the app deletes them right away and reports scores only. No audio leaves the TV.
- public const string DiagRequest=Stage+"ht-voice-diag.request",DiagForApp=Stage+"ht-wake-diag.request";
+ public const string DiagRequest=Stage+"ht-voice-diag.request",DiagForApp=Stage+"ht-wake-diag.request",DiagAuto=Stage+"ht-voice-diag.auto";
  public const string Status="/tmp/hypertizen-voice-status.json",Stop="/tmp/hypertizen-voice.stop";
  // Also in sdk_tools: the wake word app may not see the service's /tmp.
  public const string SharedStop=Stage+"ht-voice.stop";
@@ -98,7 +98,7 @@ partial class EchoProbe {
    // the TV uses for it. Runs continuously; with no answer playing its reference is silence.
    using var echoOwn=new EchoDsp.Canceller();AnswerAudio.PublishReference=true;var playQ=new SampleQueue();var p=new short[160];var c2=new short[160];
    double sMic=0,sRef=0,sOut=0,sOwn=0,sPlay=0;int levelBlocks=0,ownTail=0;
-   const int DiagSamples=16000*30;var ringMic=new short[DiagSamples];var ringTv=new short[DiagSamples];var ringOwn=new short[DiagSamples];int ringAt=0;long lastDiagPoll=0;
+   const int DiagSamples=16000*60;var ringMic=new short[DiagSamples];var ringTv=new short[DiagSamples];var ringOwn=new short[DiagSamples];int ringAt=0;long lastDiagPoll=0;
    var a=new short[160];var b=new short[160];var c=new short[160];var block=new byte[2560];int blockFill=0;long totalMic=0,totalRef=0,lastHitPoll=0,lastStatus=0;
    Task<(int shift,double lag,double correlation)> alignTask=null;Task assistantTask=null;CancellationTokenSource conversation=null;
    Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");
@@ -180,7 +180,7 @@ partial class EchoProbe {
          var bytes=new byte[DiagSamples*2];int first=(DiagSamples-ringAt)*2;Buffer.BlockCopy(ring,ringAt*2,bytes,0,first);Buffer.BlockCopy(ring,0,bytes,first,ringAt*2);
          var path=ServicePaths.Stage+"ht-diag-"+name+".pcm";File.WriteAllBytes(path,bytes);chmodFile(path);
         }
-        File.WriteAllText(ServicePaths.DiagForApp,"score");chmodFile(ServicePaths.DiagForApp);Console.WriteLine("DIAG_WRITTEN seconds=30");
+        File.WriteAllText(ServicePaths.DiagForApp,"score");chmodFile(ServicePaths.DiagForApp);Console.WriteLine("DIAG_WRITTEN seconds=60");
        }catch(Exception e){Console.WriteLine("DIAG_ERROR "+e.GetType().Name);}
       }
      }
@@ -225,6 +225,8 @@ partial class EchoProbe {
       Console.WriteLine("SERVICE_FIRST_AUDIO parts="+pieces.Count+" ms="+clock.ElapsedMilliseconds);
       var s=VoiceSettings.Read();Show(AssistantIcon.State.Answering);
       await Task.Run(()=>AnswerAudio.PlayStream(Prepend(first,parts.GetConsumingEnumerable(cancel)),s.duck,s.ratio,cancel));conversationAt=DateTime.UtcNow;
+      // Diagnosis switch set for a test: score the last 60 s once the answer has ended (no audio leaves the TV).
+      if(File.Exists(ServicePaths.DiagAuto))try{File.WriteAllText(ServicePaths.DiagRequest,"auto");}catch(Exception){}
      }
      try{await producer;}catch(OperationCanceledException){}
     }
