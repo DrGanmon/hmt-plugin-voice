@@ -74,9 +74,9 @@ partial class EchoProbe {
  }
  static int Service(Action<int> cue){
   uint original=getegid();bool changed=false;IntPtr mic=IntPtr.Zero,reference=IntPtr.Zero;var started=DateTime.UtcNow;
-  long hits=0,requests=0,failures=0;string lastError="";double lagMs=-1;bool aligned=false;
+  long hits=0,requests=0,failures=0;string lastError="";double lagMs=-1;bool aligned=false;AlsaReader readerRef=null;
   void WriteStatus(bool running){
-   try{File.WriteAllText(ServicePaths.Status+".tmp",JsonSerializer.Serialize(new{running,pid=Process.GetCurrentProcess().Id,startedUtc=started.ToString("o"),aligned,lagMs,hits,requests,failures,lastError}));File.Move(ServicePaths.Status+".tmp",ServicePaths.Status,true);}catch(Exception){}
+   try{File.WriteAllText(ServicePaths.Status+".tmp",JsonSerializer.Serialize(new{running,pid=Process.GetCurrentProcess().Id,startedUtc=started.ToString("o"),aligned,lagMs,hits,requests,failures,lastError,overruns=readerRef?.Recoveries??0}));File.Move(ServicePaths.Status+".tmp",ServicePaths.Status,true);}catch(Exception){}
   }
   try{
    try{File.Delete(ServicePaths.Stop);File.Delete(ServicePaths.SharedStop);}catch(Exception){}
@@ -95,12 +95,18 @@ partial class EchoProbe {
    var a=new short[160];var b=new short[160];var c=new short[160];var block=new byte[2560];int blockFill=0;long totalMic=0,totalRef=0,lastHitPoll=0,lastStatus=0;
    Task<(int shift,double lag,double correlation)> alignTask=null;Task assistantTask=null;CancellationTokenSource conversation=null;
    Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");
-   var clock=Stopwatch.StartNew();var reader=new AlsaReader(mic,reference,clock,(dev,buf,frames)=>(int)snd_pcm_readi(dev,buf,(UIntPtr)frames).ToInt64());reader.Start();
+   foreach(var (name,dev) in new[]{("mic",mic),("reference",reference)})if(snd_pcm_get_params(dev,out var buf,out var period)==0)Console.WriteLine("ALSA_BUFFER "+name+" frames="+buf+" period="+period);
+   var clock=Stopwatch.StartNew();var reader=new AlsaReader(mic,reference,clock,(dev,buf,frames)=>(int)snd_pcm_readi(dev,buf,(UIntPtr)frames).ToInt64());
+   // Overruns happen when the TV is swapping heavily; restart both devices together and carry on.
+   var micDev=mic;var refDev=reference;reader.Recover=()=>{snd_pcm_drop(micDev);snd_pcm_drop(refDev);return snd_pcm_prepare(micDev)==0&&snd_pcm_prepare(refDev)==0&&snd_pcm_start(refDev)==0&&snd_pcm_start(micDev)==0;};
+   reader.Start();readerRef=reader;bool resynced=false;
    Console.WriteLine("SERVICE_STARTED assistant="+(assistant!=null));Console.Out.Flush();WriteStatus(true);
    try{
     while(!File.Exists(ServicePaths.Stop)&&!File.Exists(ServicePaths.SharedStop)){
      bool received=false;
      for(int items=0;items<40&&reader.Items.TryDequeue(out var item);items++){
+      // Devices were restarted: drop queued audio and realign with the known delay once both have data again.
+      if(item.source<0){micQ.Drop(micQ.Count);refQ.Drop(refQ.Count);totalMic=totalRef=0;blockFill=0;if(aligned){aligned=false;resynced=true;}Console.WriteLine("SERVICE_RESYNC count="+reader.Recoveries);continue;}
       int n=item.frames;var mono=EchoDsp.Mono(item.data,n);received=true;
       if(item.source==0){micQ.Add(mono,n);totalMic+=n;calibMic?.AddRange(mono);}
       else{var r16=resampler.Process(mono,n);refQ.Add(r16,r16.Length);totalRef+=r16.Length;calibRef?.AddRange(r16);}
@@ -114,7 +120,7 @@ partial class EchoProbe {
        var d=EchoDsp.Delay(EchoDsp.Resample(cm,16000,2000),EchoDsp.Resample(cr,16000,2000),1200,6000,1000);return (shift:d.lag*8-320,lag:d.lag*.5,correlation:d.correlation);
       });
      }
-     if(!aligned&&alignTask!=null&&alignTask.IsCompleted){
+     if(!aligned&&alignTask!=null&&alignTask.IsCompleted&&(!resynced||micQ.Count>4000&&refQ.Count>4000)){
       var r=alignTask.Result;long lead=micQ.Count-refQ.Count+r.shift+(totalRef-totalMic);if(lead>0)micQ.Drop((int)lead);else refQ.Drop((int)-lead);
       int backlog=Math.Max(0,Math.Min(micQ.Count,refQ.Count)-160);micQ.Drop(backlog);refQ.Drop(backlog);
       aligned=true;lagMs=r.lag;Console.WriteLine("SERVICE_ALIGNED lag_ms="+(r.lag<0?"default":r.lag.ToString(CultureInfo.InvariantCulture))+" correlation="+r.correlation.ToString("0.00",CultureInfo.InvariantCulture));

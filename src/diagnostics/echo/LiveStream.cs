@@ -26,7 +26,10 @@ static class LivePlan {
   int calls=0;var r=new AlsaReader((IntPtr)1,(IntPtr)2,Stopwatch.StartNew(),(dev,buf,frames)=>{calls++;if(calls<=2){buf[0]=7;return 480;}if(calls<=4)return -11;return dev==(IntPtr)2?-32:-11;});
   r.Start();for(int i=0;i<100&&r.ErrorSource<0;i++)Thread.Sleep(10);r.Stop();
   if(r.ErrorSource!=1||r.ErrorCode!=-32||r.Items.Count<2||!r.Items.TryDequeue(out var first)||first.frames!=480||first.data[0]!=7)throw new Exception("alsa reader");
-  Console.WriteLine("PASS live cue boundaries: quiet 0-8s, speak 8-28s, quiet 28-32s; sample queue; reader thread");
+  int calls2=0;var r2=new AlsaReader((IntPtr)1,(IntPtr)2,Stopwatch.StartNew(),(dev,buf,frames)=>{calls2++;if(calls2==3)return -32;return calls2<8?160:-11;}){Recover=()=>true};
+  r2.Start();Thread.Sleep(200);r2.Stop();bool marker=false;foreach(var it in r2.Items)if(it.source<0)marker=true;
+  if(r2.ErrorSource>=0||r2.Recoveries!=1||!marker)throw new Exception("alsa reader recovery");
+  Console.WriteLine("PASS live cue boundaries: quiet 0-8s, speak 8-28s, quiet 28-32s; sample queue; reader thread with recovery");
  }
 }
 // Dedicated ALSA reader: only snd_pcm_readi into a bounded queue, so delays in processing (AEC, file writes,
@@ -36,6 +39,9 @@ sealed class AlsaReader {
  public readonly ConcurrentQueue<(int source,short[] data,int frames)> Items=new ConcurrentQueue<(int,short[],int)>();
  public volatile int ErrorSource=-1;public int ErrorCode;public long ErrorAtMs;volatile bool stop;
  readonly IntPtr[] devices;readonly Stopwatch clock;readonly Func<IntPtr,short[],int,int> read;Thread thread;
+ // Optional (service mode): restart both devices together after an overrun instead of failing; a (-1,null,0)
+ // item tells the processing to resynchronise. Live/guided tests keep failing so their results stay clean.
+ public Func<bool> Recover;public int Recoveries;
  public AlsaReader(IntPtr mic,IntPtr reference,Stopwatch clock,Func<IntPtr,short[],int,int> read){devices=new[]{mic,reference};this.clock=clock;this.read=read;}
  public void Start(){thread=new Thread(Run){IsBackground=true,Priority=ThreadPriority.Highest,Name="alsa-reader"};thread.Start();}
  public void Stop(){stop=true;thread?.Join(1000);}
@@ -50,6 +56,7 @@ sealed class AlsaReader {
      int n=read(devices[source],buffer,4800);
      if(n>0){var copy=new short[n*2];Array.Copy(buffer,copy,n*2);Items.Enqueue((source,copy,n));got=true;}
      else if(n==-11||n==0)break;
+     else if(Recover!=null&&Recover()){Recoveries++;Items.Enqueue((-1,null,0));Console.WriteLine("READER_RECOVERED source="+source+" code="+n+" at_ms="+clock.ElapsedMilliseconds+" count="+Recoveries);break;}
      else{ErrorCode=n;ErrorAtMs=clock.ElapsedMilliseconds;ErrorSource=source;return;}
     }
    // About 10 s of audio: if processing is that far behind, stop instead of growing without bound.

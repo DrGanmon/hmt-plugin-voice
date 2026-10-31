@@ -11,6 +11,9 @@ partial class EchoProbe {
  [DllImport(Alsa)] static extern int snd_pcm_close(IntPtr pcm);
  [DllImport(Alsa)] static extern int snd_pcm_set_params(IntPtr pcm,int format,int access,uint channels,uint rate,int resample,uint latency);
  [DllImport(Alsa)] static extern int snd_pcm_start(IntPtr pcm);
+ [DllImport(Alsa)] static extern int snd_pcm_drop(IntPtr pcm);
+ [DllImport(Alsa)] static extern int snd_pcm_prepare(IntPtr pcm);
+ [DllImport(Alsa)] static extern int snd_pcm_get_params(IntPtr pcm,out UIntPtr bufferSize,out UIntPtr periodSize);
  [DllImport(Alsa)] static extern IntPtr snd_pcm_readi(IntPtr pcm,short[] buffer,UIntPtr frames);
  [DllImport("libc.so.6")] static extern uint getegid();
  [DllImport("libc.so.6",SetLastError=true)] static extern int setegid(uint gid);
