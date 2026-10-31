@@ -152,13 +152,41 @@ partial class Program {
  [DllImport("libc.so.6")] static extern int close(int fd);
  const int O_NONBLOCK=0x800,POLLIN=1,POLLERR=8,POLLHUP=16;
  static bool StopRequested()=>Array.Exists(StopPaths,File.Exists);
+ // On-device diagnosis requested by the voice service: score its three 30 s tracks on a separate thread (so live
+ // detection continues), write only scores and times, and delete the audio files immediately.
+ const string DiagRequest="/home/owner/share/tmp/sdk_tools/ht-wake-diag.request",DiagResult="/home/owner/share/tmp/sdk_tools/ht-wake-diag.txt";
+ static int diagRunning;
+ static void ScoreDiagnosis(){
+  if(!File.Exists(DiagRequest)||System.Threading.Interlocked.Exchange(ref diagRunning,1)==1)return;
+  try{File.Delete(DiagRequest);}catch(Exception){}
+  new System.Threading.Thread(()=>{
+   var ci=System.Globalization.CultureInfo.InvariantCulture;var lines=new List<string>{"DIAG "+DateTime.UtcNow.ToString("o",ci)};
+   try{
+    foreach(var name in new[]{"mic","aectv","aecown"}){
+     var path="/home/owner/share/tmp/sdk_tools/ht-diag-"+name+".pcm";
+     try{
+      var bytes=File.ReadAllBytes(path);var samples=new short[bytes.Length/2];Buffer.BlockCopy(bytes,0,samples,0,samples.Length*2);Array.Clear(bytes,0,bytes.Length);
+      using var engine=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");var chunk=new short[WakeEngine.Chunk];float max=0;int at=0;var peaks=new List<string>();double rms=0;
+      for(int start=0;start+WakeEngine.Chunk<=samples.Length;start+=WakeEngine.Chunk){
+       Array.Copy(samples,start,chunk,0,chunk.Length);float score=engine.Process(chunk);foreach(var v in chunk)rms+=v*(double)v;
+       if(score>max){max=score;at=engine.Chunks;}if(score>=0.05f)peaks.Add((engine.Chunks*0.08).ToString("0.0",ci)+":"+score.ToString("0.00",ci));
+      }
+      Array.Clear(samples,0,samples.Length);
+      lines.Add(name+" max="+max.ToString("0.000",ci)+" at_s="+(at*0.08).ToString("0.0",ci)+" rms="+Math.Sqrt(rms/Math.Max(1,engine.Chunks*WakeEngine.Chunk)).ToString("0",ci)+" peaks="+(peaks.Count==0?"-":string.Join(",",peaks.GetRange(0,Math.Min(40,peaks.Count)))));
+     }catch(Exception e){lines.Add(name+" ERROR "+e.GetType().Name);}
+     finally{try{File.Delete(path);}catch(Exception){}}
+    }
+    File.WriteAllText(DiagResult,string.Join("\n",lines)+"\n");
+   }finally{System.Threading.Interlocked.Exchange(ref diagRunning,0);}
+  }){IsBackground=true,Name="wake-diag"}.Start();
+ }
  static void FollowStream(string streamPath=StreamPath){
   var ci=System.Globalization.CultureInfo.InvariantCulture;var hitsPath=Path.Combine(Path.GetDirectoryName(streamPath),"ht-wake-live-hits.txt");
   using var engine=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");Console.WriteLine("STREAM_FOLLOW xnnpack="+engine.Xnnpack);
   var heartbeat=Stopwatch.StartNew();long lastBeat=-5000;var bytes=new byte[WakeEngine.Chunk*2];var incoming=new byte[WakeEngine.Chunk*2];var chunk=new short[WakeEngine.Chunk];double lastHit=-10;long hits=0;
   // Heartbeat also reports the highest score since the last one (diagnosis of near misses).
   float windowMax=0;
-  void Beat(){if(heartbeat.ElapsedMilliseconds-lastBeat<5000)return;lastBeat=heartbeat.ElapsedMilliseconds;try{File.WriteAllText(HeartbeatPath,DateTime.UtcNow.ToString("o",ci)+" chunks="+engine.Chunks+" hits="+hits+" max5s="+windowMax.ToString("0.000",ci));}catch(Exception){}windowMax=0;}
+  void Beat(){ScoreDiagnosis();if(heartbeat.ElapsedMilliseconds-lastBeat<5000)return;lastBeat=heartbeat.ElapsedMilliseconds;try{File.WriteAllText(HeartbeatPath,DateTime.UtcNow.ToString("o",ci)+" chunks="+engine.Chunks+" hits="+hits+" max5s="+windowMax.ToString("0.000",ci));}catch(Exception){}windowMax=0;}
   while(!StopRequested()){
    Beat();
    int fd=File.Exists(streamPath)?open(streamPath,O_NONBLOCK):-1;

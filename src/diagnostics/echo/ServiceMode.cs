@@ -14,6 +14,9 @@ using System.Threading.Tasks;
 static class ServicePaths {
  public const string Stage="/home/owner/share/tmp/sdk_tools/";
  public const string Stream=Stage+"ht-wake-stream",Hits=Stage+"ht-wake-live-hits.txt",Settings=Stage+"ht-voice-settings.json";
+ // On-device diagnosis: on request the last 30 s of three tracks are written for the wake word app to score;
+ // the app deletes them right away and reports scores only. No audio leaves the TV.
+ public const string DiagRequest=Stage+"ht-voice-diag.request",DiagForApp=Stage+"ht-wake-diag.request";
  public const string Status="/tmp/hypertizen-voice-status.json",Stop="/tmp/hypertizen-voice.stop";
  // Also in sdk_tools: the wake word app may not see the service's /tmp.
  public const string SharedStop=Stage+"ht-voice.stop";
@@ -72,6 +75,7 @@ partial class EchoProbe {
   Console.WriteLine("BARGE_SIM mic_rms="+EchoDsp.Rms(mic,0,n).ToString("0")+" aec_rms="+EchoDsp.Rms(output,0,n).ToString("0")+" user_at_s=3.0");
   return 0;
  }
+ static void chmodFile(string path){chmod(path,0x1a4);}
  static int Service(Action<int> cue){
   uint original=getegid();bool changed=false;IntPtr mic=IntPtr.Zero,reference=IntPtr.Zero;var started=DateTime.UtcNow;
   long hits=0,requests=0,failures=0;string lastError="";double lagMs=-1;bool aligned=false;AlsaReader readerRef=null;
@@ -94,6 +98,7 @@ partial class EchoProbe {
    // the TV uses for it. Runs continuously; with no answer playing its reference is silence.
    using var echoOwn=new EchoDsp.Canceller();AnswerAudio.PublishReference=true;var playQ=new SampleQueue();var p=new short[160];var c2=new short[160];
    double sMic=0,sRef=0,sOut=0,sOwn=0,sPlay=0;int levelBlocks=0,ownTail=0;
+   const int DiagSamples=16000*30;var ringMic=new short[DiagSamples];var ringTv=new short[DiagSamples];var ringOwn=new short[DiagSamples];int ringAt=0;long lastDiagPoll=0;
    var a=new short[160];var b=new short[160];var c=new short[160];var block=new byte[2560];int blockFill=0;long totalMic=0,totalRef=0,lastHitPoll=0,lastStatus=0;
    Task<(int shift,double lag,double correlation)> alignTask=null;Task assistantTask=null;CancellationTokenSource conversation=null;
    Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");
@@ -136,6 +141,7 @@ partial class EchoProbe {
       if(AnswerAudio.Playing||playQ.Count>0)ownTail=150;else if(ownTail>0)ownTail--;
       if(ownActive){if(!playQ.Take(p))Array.Clear(p,0,p.Length);echoOwn.Run(c,p,c2);}else Array.Copy(c,c2,160);
       assistant?.Feed(c2);
+      Array.Copy(a,0,ringMic,ringAt,160);Array.Copy(c,0,ringTv,ringAt,160);Array.Copy(c2,0,ringOwn,ringAt,160);ringAt=(ringAt+160)%DiagSamples;
       Buffer.BlockCopy(c2,0,block,blockFill*2,320);blockFill+=160;if(blockFill==1280){fifo.Add((byte[])block.Clone());blockFill=0;}
       // Diagnostics while an answer plays: levels of microphone, TV reference, both AEC outputs and our playback.
       if(AnswerAudio.Playing){
@@ -165,6 +171,19 @@ partial class EchoProbe {
       }catch(Exception e){Console.WriteLine("HITFILE_ERROR "+e.GetType().Name);}
      }
      if(now-lastStatus>=2000){lastStatus=now;WriteStatus(true);}
+     if(now-lastDiagPoll>=500){
+      lastDiagPoll=now;
+      if(File.Exists(ServicePaths.DiagRequest)){
+       try{
+        File.Delete(ServicePaths.DiagRequest);
+        foreach(var (name,ring) in new[]{("mic",ringMic),("aectv",ringTv),("aecown",ringOwn)}){
+         var bytes=new byte[DiagSamples*2];int first=(DiagSamples-ringAt)*2;Buffer.BlockCopy(ring,ringAt*2,bytes,0,first);Buffer.BlockCopy(ring,0,bytes,first,ringAt*2);
+         var path=ServicePaths.Stage+"ht-diag-"+name+".pcm";File.WriteAllBytes(path,bytes);chmodFile(path);
+        }
+        File.WriteAllText(ServicePaths.DiagForApp,"score");chmodFile(ServicePaths.DiagForApp);Console.WriteLine("DIAG_WRITTEN seconds=30");
+       }catch(Exception e){Console.WriteLine("DIAG_ERROR "+e.GetType().Name);}
+      }
+     }
      if(!received)Thread.Sleep(2);
     }
     Console.WriteLine("SERVICE_STOP_REQUESTED");
