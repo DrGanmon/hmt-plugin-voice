@@ -43,7 +43,7 @@ partial class EchoProbe {
     Console.WriteLine("HA_TEXT "+r.Text);Console.WriteLine("HA_ANSWER "+r.Speech);Console.Out.Flush();
     if(r.Pcm!=null){GuidedOverlay.ShowState(AssistantIcon.State.Answering);AnswerAudio.Play(r.Pcm,true);Console.WriteLine("ASSISTANT_SPOKEN ms="+clock.ElapsedMilliseconds);}
     GuidedOverlay.ShowState(AssistantIcon.State.Hidden);
-   }catch(Exception e){Console.WriteLine("ASSISTANT_ERROR "+e.GetType().Name+" "+e.Message);GuidedOverlay.ShowState(AssistantIcon.State.Error);Thread.Sleep(3000);GuidedOverlay.ShowState(AssistantIcon.State.Hidden);}
+   }catch(Exception e){assistant.Finish();Console.WriteLine("ASSISTANT_ERROR "+e.GetType().Name+" "+e.Message);GuidedOverlay.ShowState(AssistantIcon.State.Error);Thread.Sleep(3000);GuidedOverlay.ShowState(AssistantIcon.State.Hidden);}
   });
  }
  static System.Threading.Tasks.Task StartUpload(short[] raw,short[] clean,int count){
@@ -62,7 +62,7 @@ partial class EchoProbe {
    short[] handRaw=handoff?new short[16000*8]:null,handClean=handoff?new short[16000*8]:null;System.Threading.Tasks.Task upload=null;
    // Direct Home Assistant request after the first hit when the helper setup page stored a token and pipeline.
    HaAssistant assistant=null;System.Threading.Tasks.Task assistantTask=null;
-   if(!handoff){try{assistant=HaAssistant.TryLoad();}catch(Exception e){Console.WriteLine("ASSISTANT_CONFIG_ERROR "+e.GetType().Name);}}
+   if(!handoff){try{assistant=HaAssistant.TryLoad();if(assistant!=null){var pc=Stopwatch.StartNew();assistant.Prepare();Console.WriteLine("ASSISTANT_PREPARED ms="+pc.ElapsedMilliseconds);}}catch(Exception e){Console.WriteLine("ASSISTANT_PREPARE_ERROR "+e.GetType().Name+" "+e.Message);assistant=null;GuidedOverlay.ShowState(AssistantIcon.State.Error);}}
    Console.WriteLine("ASSISTANT_CONFIGURED "+(assistant!=null));
    output=new FileStream(LivePlan.OutputPath,FileMode.Create,FileAccess.Write,FileShare.Read);Check(chmod(LivePlan.OutputPath,0x1a4),"chmod");
    var chunk=new short[4800*2];var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new List<short>();var calibRef=new List<short>();
@@ -70,7 +70,9 @@ partial class EchoProbe {
    var a=new short[160];var b=new short[160];var c=new short[160];var bytes=new byte[320];bool aligned=false;long written=0,lastFlush=0,totalMic=0,totalRef=0,trackStartMs=0;int phase=0;System.Threading.Tasks.Task<(int shift,double lag,double correlation)> alignTask=null;
    cue(0);Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");Console.WriteLine("LIVE_STARTED duration_s="+LivePlan.DurationMs/1000+" speak_s="+LivePlan.SpeakMs/1000);Console.Out.Flush();
    var clock=Stopwatch.StartNew();
+   long lastPass=0;
    while(clock.ElapsedMilliseconds<LivePlan.DurationMs){
+    long passStart=clock.ElapsedMilliseconds;if(passStart-lastPass>250&&lastPass>0)Console.WriteLine("LOOP_STALL ms="+(passStart-lastPass)+" at_ms="+passStart);lastPass=passStart;
     int next=LivePlan.Phase((int)clock.ElapsedMilliseconds);if(next!=phase&&next<3){cue(next);phase=next;Console.WriteLine("CUE "+phase+" elapsed_ms="+clock.ElapsedMilliseconds);}
     bool received=false;
     // Drain each device completely every pass (up to 100 ms per read): with processing in the loop, reading a
