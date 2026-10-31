@@ -131,7 +131,7 @@ internal static class GuidedOverlay {
         current=state;
         string heading=state==-1?"TEST WIRD VORBEREITET":state==0?"BITTE STILL BLEIBEN":state==1?(Silent?"NICHTS SAGEN":"JETZT SPRECHEN"):state==2?"JETZT WIEDER STILL SEIN":state==3?"TEST BEENDET":"TEST ABGEBROCHEN";
         string next=Prompt==null?"":Silent?" Gleich: nichts sagen.":" Gleich sagen: \u00bb"+Prompt+"\u00ab";
-        string detail=state==-1?"Bitte noch nicht sprechen."+next:state==0?"8 Sekunden: Fernsehton wird gemessen."+next:state==1?(Silent?"8 Sekunden: Diesmal bitte nichts sagen.":Prompt!=null?"Sage: \u00bb"+Prompt+"\u00ab":"8 Sekunden: Sprich normal einen Satz."):state==2?"4 Sekunden: Bitte nicht mehr sprechen.":state==3?"Nicht weiter sprechen. Danke!":"Bitte nicht weiter sprechen.";
+        string detail=state==-1?"Bitte noch nicht sprechen."+next:state==0?"8 Sekunden: Fernsehton wird gemessen."+next:state==1?(Silent?"Diesmal bitte nichts sagen.":Prompt!=null?"Sage: \u00bb"+Prompt+"\u00ab":"8 Sekunden: Sprich normal einen Satz."):state==2?"4 Sekunden: Bitte nicht mehr sprechen.":state==3?"Nicht weiter sprechen. Danke!":"Bitte nicht weiter sprechen.";
         bool green=state==1&&!Silent;
         evas_object_text_text_set(title,heading);evas_object_text_text_set(subtitle,detail);evas_object_color_set(box,green?0:15,green?105:55,green?45:95,245);
     }

@@ -108,16 +108,17 @@ def mic_capture(approved,prompt=None):
  d=backup();save(d,'mic-consent',{'guided_capture_approved':True,'audio_leaves_tv':False,'prompt':prompt})
  capture(d,'before-mic');running(d,'running-before-mic')
  sdk(d,'mic-launch','(HT_WAKE_PCM_DIR=/home/owner/share/tmp/sdk_tools '+('HT_SPEAK_PROMPT='+shlex.quote(prompt)+' ' if prompt else '')+'/usr/bin/dotnet '+REMOTE+'EchoProbe.dll --guided; printf "ECHO_EXIT=%s\\n" "$?") </dev/null >'+ECHO_LOG+' 2>&1 & printf "ECHO_PID=%s\\n" "$!"')
-def live(approved,prompt):
+def live(approved,prompt,seconds=None):
  # Live mode: EchoProbe --live (overlay, AEC every 10 ms, track grows in sdk_tools) and, 3 s later, the test app
  # following that track. Both are started after this sdk-exec session ends (sdbd allows one connection).
  if not approved:raise SystemExit('Live-Test nur mit --approved nach ausdrücklicher Freigabe')
  if not prompt or not re.fullmatch(r'[A-Za-z0-9ÄÖÜäöüß ,.?!-]{1,48}',prompt):raise SystemExit('Sprechtext erforderlich')
  if '--no-stage' not in sys.argv:stage(None,True);mic_stage()
- d=backup();save(d,'live-consent',{'live_approved':True,'prompt':prompt,'audio_leaves_tv':False})
+ d=backup();save(d,'live-consent',{'live_approved':True,'prompt':prompt,'speak_seconds':seconds or 20,'audio_leaves_tv':False})
  capture(d,'before-live');running(d,'running-before-live')
  # Two short commands: one long command exceeds the firmware argument limit and silently does nothing.
- sdk(d,'live-echo','(HT_SPEAK_PROMPT='+shlex.quote(prompt)+' /usr/bin/dotnet '+REMOTE+'EchoProbe.dll --live; echo ECHO_EXIT=$?) </dev/null >'+ECHO_LOG+' 2>&1 & echo ECHO_PID=$!')
+ env=('HT_LIVE_SPEAK_SECONDS='+str(int(seconds))+' ' if seconds else '')
+ sdk(d,'live-echo','('+env+'HT_SPEAK_PROMPT='+shlex.quote(prompt)+' /usr/bin/dotnet '+REMOTE+'EchoProbe.dll --live; echo ECHO_EXIT=$?) </dev/null >'+ECHO_LOG+' 2>&1 & echo ECHO_PID=$!')
  sdk(d,'live-app','(sleep 2; /usr/bin/dotnet '+REMOTE+'SdbInstall.dll --launch '+APP+'; echo LAUNCH_EXIT=$?) </dev/null >'+LOG+' 2>&1 & echo LAUNCH_PID=$!')
 def mic_log():
  d=backup();sdk(d,'mic-log','cat '+ECHO_LOG+' 2>&1 | grep -v -i "warn" | tail -c 5000; ls -la '+' '.join(MIC_FILES)+' 2>&1')
@@ -125,8 +126,8 @@ def mic_cleanup():
  d=backup();names=' '.join(MIC_FILES+[REMOTE+n for n in ECHO]+[ECHO_LOG])
  sdk(d,'mic-cleanup','rm -f '+names+'; ls '+names+' 2>&1 | grep -c "No such file"; printf CLEANUP_DONE')
 def main():
- os.umask(0o077);p=argparse.ArgumentParser();p.add_argument('step',choices=['stage','install','result','cleanup','launch','launch-result','restore','mic-stage','mic-capture','mic-log','mic-cleanup','live']);p.add_argument('file',nargs='?',choices=sorted(packages()));p.add_argument('--approved',action='store_true');p.add_argument('--prompt');p.add_argument('--no-stage',action='store_true')
+ os.umask(0o077);p=argparse.ArgumentParser();p.add_argument('step',choices=['stage','install','result','cleanup','launch','launch-result','restore','mic-stage','mic-capture','mic-log','mic-cleanup','live']);p.add_argument('file',nargs='?',choices=sorted(packages()));p.add_argument('--approved',action='store_true');p.add_argument('--prompt');p.add_argument('--no-stage',action='store_true');p.add_argument('--seconds',type=int)
  a=p.parse_args()
  if a.step in ['stage','install','result','cleanup'] and not a.file:p.error('Paketdatei erforderlich')
- {'stage':lambda:stage(a.file),'install':lambda:install(a.file,a.approved),'result':lambda:result(a.file),'cleanup':lambda:cleanup(a.file),'launch':lambda:launch(a.approved),'launch-result':launch_result,'restore':lambda:restore(a.approved),'mic-stage':mic_stage,'mic-capture':lambda:mic_capture(a.approved,a.prompt),'mic-log':mic_log,'mic-cleanup':mic_cleanup,'live':lambda:live(a.approved,a.prompt)}[a.step]()
+ {'stage':lambda:stage(a.file),'install':lambda:install(a.file,a.approved),'result':lambda:result(a.file),'cleanup':lambda:cleanup(a.file),'launch':lambda:launch(a.approved),'launch-result':launch_result,'restore':lambda:restore(a.approved),'mic-stage':mic_stage,'mic-capture':lambda:mic_capture(a.approved,a.prompt),'mic-log':mic_log,'mic-cleanup':mic_cleanup,'live':lambda:live(a.approved,a.prompt,a.seconds)}[a.step]()
 if __name__=='__main__':main()

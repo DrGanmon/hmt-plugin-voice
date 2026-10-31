@@ -8,13 +8,17 @@ using System.Threading;
 // 16 kHz mono track appended to a temporary file that the packaged wake word app reads while it grows.
 // Overlay cues stay coupled to the capture clock: 8 s quiet (delay calibration), 20 s speak, 4 s quiet.
 static class LivePlan {
- public const int CalibrationMs=8000,SpeakMs=20000,DurationMs=32000;
+ public const int CalibrationMs=8000;
+ // Speech phase length from HT_LIVE_SPEAK_SECONDS (10-120 s, default 20) for longer false-alarm runs.
+ public static readonly int SpeakMs=SpeakSeconds(Environment.GetEnvironmentVariable("HT_LIVE_SPEAK_SECONDS"))*1000,DurationMs=CalibrationMs+SpeakMs+4000;
+ static int SpeakSeconds(string v){if(string.IsNullOrEmpty(v))return 20;if(!int.TryParse(v,out var s)||s<10||s>120)throw new Exception("live speak seconds not allowed");return s;}
  public const string OutputPath="/home/owner/share/tmp/sdk_tools/ht-wake-live.pcm";
  // Written by the wake word app (one line "<audio_s> <score>" per hit); polled here to show the overlay banner.
  public const string HitsPath="/home/owner/share/tmp/sdk_tools/ht-wake-live-hits.txt";
  public static int Phase(int elapsedMs)=>elapsedMs<CalibrationMs?0:elapsedMs<CalibrationMs+SpeakMs?1:elapsedMs<DurationMs?2:3;
  public static void SelfTest(){
-  if(Phase(0)!=0||Phase(7999)!=0||Phase(8000)!=1||Phase(27999)!=1||Phase(28000)!=2||Phase(31999)!=2||Phase(32000)!=3)throw new Exception("live cue boundaries");
+  if(SpeakMs==20000&&(Phase(0)!=0||Phase(7999)!=0||Phase(8000)!=1||Phase(27999)!=1||Phase(28000)!=2||Phase(31999)!=2||Phase(32000)!=3))throw new Exception("live cue boundaries");
+  if(SpeakSeconds("120")!=120)throw new Exception("live speak seconds");foreach(var bad in new[]{"9","121","x"}){try{SpeakSeconds(bad);throw new InvalidOperationException();}catch(InvalidOperationException){throw new Exception("accepted "+bad);}catch(Exception){}}
   // Alignment queue: a reference that leads by 100 ms must be delayed by the same amount.
   var q=new SampleQueue();q.Add(new short[]{1,2,3,4},4);q.Drop(2);var o=new short[2];if(!q.Take(o)||o[0]!=3||o[1]!=4||q.Count!=0)throw new Exception("sample queue");
   Console.WriteLine("PASS live cue boundaries: quiet 0-8s, speak 8-28s, quiet 28-32s; sample queue");
@@ -37,8 +41,8 @@ partial class EchoProbe {
    output=new FileStream(LivePlan.OutputPath,FileMode.Create,FileAccess.Write,FileShare.Read);Check(chmod(LivePlan.OutputPath,0x1a4),"chmod");
    var chunk=new short[4800*2];var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new List<short>();var calibRef=new List<short>();
    using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();
-   var a=new short[160];var b=new short[160];var c=new short[160];var bytes=new byte[320];bool aligned=false;long written=0,lastFlush=0,totalMic=0,totalRef=0;int phase=0;System.Threading.Tasks.Task<(int shift,double lag,double correlation)> alignTask=null;
-   cue(0);Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");Console.WriteLine("LIVE_STARTED duration_s="+LivePlan.DurationMs/1000);Console.Out.Flush();
+   var a=new short[160];var b=new short[160];var c=new short[160];var bytes=new byte[320];bool aligned=false;long written=0,lastFlush=0,totalMic=0,totalRef=0,trackStartMs=0;int phase=0;System.Threading.Tasks.Task<(int shift,double lag,double correlation)> alignTask=null;
+   cue(0);Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");Console.WriteLine("LIVE_STARTED duration_s="+LivePlan.DurationMs/1000+" speak_s="+LivePlan.SpeakMs/1000);Console.Out.Flush();
    var clock=Stopwatch.StartNew();
    while(clock.ElapsedMilliseconds<LivePlan.DurationMs){
     int next=LivePlan.Phase((int)clock.ElapsedMilliseconds);if(next!=phase&&next<3){cue(next);phase=next;Console.WriteLine("CUE "+phase+" elapsed_ms="+clock.ElapsedMilliseconds);}
@@ -68,7 +72,9 @@ partial class EchoProbe {
     }
     if(!aligned&&alignTask!=null&&alignTask.IsCompleted){
      var r=alignTask.Result;long lead=micQ.Count-refQ.Count+r.shift+(totalRef-totalMic);if(lead>0)micQ.Drop((int)lead);else refQ.Drop((int)-lead);
-     aligned=true;Console.WriteLine("LIVE_ALIGNED lag_ms="+(r.lag<0?"none":r.lag.ToString(CultureInfo.InvariantCulture))+" correlation="+r.correlation.ToString("0.00",CultureInfo.InvariantCulture)+" at_ms="+clock.ElapsedMilliseconds);
+     // Drop the aligned backlog (up to ~3 s) from both queues so the track starts close to real time.
+     int backlog=Math.Max(0,Math.Min(micQ.Count,refQ.Count)-160);micQ.Drop(backlog);refQ.Drop(backlog);trackStartMs=clock.ElapsedMilliseconds;
+     aligned=true;Console.WriteLine("LIVE_ALIGNED track_start_ms="+trackStartMs+" lag_ms="+(r.lag<0?"none":r.lag.ToString(CultureInfo.InvariantCulture))+" correlation="+r.correlation.ToString("0.00",CultureInfo.InvariantCulture)+" at_ms="+clock.ElapsedMilliseconds);
     }
     if(aligned)while(micQ.Count>=160&&refQ.Count>=160){micQ.Take(a);refQ.Take(b);echo.Run(a,b,c);Buffer.BlockCopy(c,0,bytes,0,320);output.Write(bytes,0,320);written+=160;}
     if(aligned&&clock.ElapsedMilliseconds-lastFlush>=80){output.Flush();lastFlush=clock.ElapsedMilliseconds;}
