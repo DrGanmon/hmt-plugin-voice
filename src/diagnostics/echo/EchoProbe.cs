@@ -19,6 +19,8 @@ partial class EchoProbe {
  static int Main(string[] args){
   if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();LivePlan.SelfTest();HaAssistant.SelfTest();return 0;}
   if(args.Length==4&&args[0]=="--ha-host-test")return HaAssistant.HostTest(args[1],args[2],args[3]);
+  // Persistent service started by the helper; ends via the stop file or a signal, no fixed duration.
+  if(args.Length==1&&args[0]=="--service"){GuidedOverlay.Quiet=true;return GuidedOverlay.Run(Service);}
   if(args.Length==1&&args[0]=="--live"){
    new Thread(()=>{Thread.Sleep(LivePlan.DurationMs+90000);Environment.Exit(124);}){IsBackground=true}.Start();
    return GuidedOverlay.Run(Live);

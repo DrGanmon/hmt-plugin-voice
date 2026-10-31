@@ -25,7 +25,8 @@ static class AnswerAudio {
  static readonly FocusChanged OnFocus=(i,m,s,r,b,e,u)=>{};
  static readonly DuckingChanged OnDucking=(d,isDucked,u)=>Console.WriteLine("DUCKING_STATE ducked="+isDucked);
  const int AudioChannelMono=0x80,AudioSampleS16Le=0x71,StreamMedia=0,StreamVoiceInformation=5;
- public static void Play(byte[] data,bool duck=false){
+ public static void Play(byte[] data,bool duck=false,double ratio=0.3){
+  if(ratio<0||ratio>=1)throw new ArgumentOutOfRangeException(nameof(ratio));
   if(data==null||data.Length==0||data.Length>16000*2*30)throw new Exception("answer size");
   IntPtr output=IntPtr.Zero,info=IntPtr.Zero,ducking=IntPtr.Zero;bool prepared=false,ducked=false;var timer=Stopwatch.StartNew();
   try{
@@ -36,7 +37,7 @@ static class AnswerAudio {
     rc=sound_manager_create_stream_ducking(StreamMedia,OnDucking,IntPtr.Zero,out ducking);if(rc!=0)throw new Exception("create_stream_ducking "+rc);
    }
    rc=audio_out_prepare(output);if(rc!=0)throw new Exception("audio_out_prepare "+rc);prepared=true;
-   if(duck){rc=sound_manager_activate_ducking(ducking,500,0.3);Console.WriteLine("DUCKING_ACTIVATE rc="+rc);if(rc!=0)throw new Exception("activate_ducking "+rc);ducked=true;System.Threading.Thread.Sleep(600);}
+   if(duck){rc=sound_manager_activate_ducking(ducking,500,ratio);Console.WriteLine("DUCKING_ACTIVATE rc="+rc);if(rc!=0)throw new Exception("activate_ducking "+rc);ducked=true;System.Threading.Thread.Sleep(600);}
    Console.WriteLine("PLAY_STARTED seconds="+(data.Length/32000.0).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture));
    var block=new byte[3200];
    for(int at=0;at<data.Length;at+=block.Length){

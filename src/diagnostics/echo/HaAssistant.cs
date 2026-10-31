@@ -16,7 +16,7 @@ sealed class HaAssistant {
  public const string ConfigPath="/home/owner/share/tmp/sdk_tools/ht-assistant.json";
  const int MaxSpeechSamples=16000*8,FrameSamples=1600;
  readonly string baseUrl,token,pipeline;string connectBase,ttsEngine,ttsLanguage,ttsVoice;bool prepared;
- readonly BlockingCollection<byte[]> audio=new BlockingCollection<byte[]>(200);
+ BlockingCollection<byte[]> audio=new BlockingCollection<byte[]>(200);
  readonly byte[] frame=new byte[FrameSamples*2];int framed,fed;volatile bool accepting;
  HaAssistant(string baseUrl,string token,string pipeline){this.baseUrl=baseUrl;this.token=token;this.pipeline=pipeline;}
  // Host test: same client with values from the environment (token never on the command line).
@@ -72,6 +72,9 @@ sealed class HaAssistant {
   try{await ws.CloseAsync(WebSocketCloseStatus.NormalClosure,"done",cancel);}catch{}
   return result;
  }
+ public bool Prepared=>prepared;
+ // Fresh speech queue for the next request (service mode handles many requests with one instance).
+ public void Reset(){accepting=false;framed=0;fed=0;audio=new BlockingCollection<byte[]>(200);}
  public void BeginSpeech(){accepting=true;}
  // Called from the capture loop with 160-sample AEC blocks; never blocks (drops if HA is too slow).
  public void Feed(short[] block){

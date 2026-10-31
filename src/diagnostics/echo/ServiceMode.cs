@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+// Persistent voice service (started and supervised by the helper): microphone and digital TV reference stay open,
+// AEC runs every 10 ms and the echo-cancelled 16 kHz track streams through a FIFO to the wake word app, which
+// reports hits in a small file. Each hit opens one request to Home Assistant (if configured); answers are played
+// with the running app ducked as set on the helper setup page. No cue text; only the assistant symbol is shown.
+static class ServicePaths {
+ public const string Stage="/home/owner/share/tmp/sdk_tools/";
+ public const string Stream=Stage+"ht-wake-stream",Hits=Stage+"ht-wake-live-hits.txt",Settings=Stage+"ht-voice-settings.json";
+ public const string Status="/tmp/hypertizen-voice-status.json",Stop="/tmp/hypertizen-voice.stop";
+}
+// Duck settings from the setup page; read for every answer so changes apply without a restart.
+static class VoiceSettings {
+ public static (bool duck,double ratio) Read(){
+  try{
+   using var doc=JsonDocument.Parse(File.ReadAllText(ServicePaths.Settings));var r=doc.RootElement;
+   bool duck=!r.TryGetProperty("duck",out var d)||d.GetBoolean();double ratio=r.TryGetProperty("duck_ratio",out var q)?q.GetDouble():0.3;
+   if(ratio<0.05||ratio>0.9)ratio=0.3;return (duck,ratio);
+  }catch(Exception){return (true,0.3);}
+ }
+}
+// Writes 80 ms blocks to the FIFO on its own thread. Opening blocks until the reader (wake word app) is there;
+// while nobody reads, the oldest blocks are dropped so the capture never waits.
+sealed class FifoWriter {
+ [DllImport("libc.so.6",SetLastError=true)] static extern int mkfifo(string path,uint mode);
+ [DllImport("libc.so.6",SetLastError=true)] static extern int chmod(string path,uint mode);
+ readonly BlockingCollection<byte[]> queue=new BlockingCollection<byte[]>(25);public long Dropped,Written;public volatile bool Connected;
+ public FifoWriter(){
+  // Recreate the FIFO on every service start; the wake word app is (re)started afterwards and opens it again.
+  if(File.Exists(ServicePaths.Stream))File.Delete(ServicePaths.Stream);
+  if(mkfifo(ServicePaths.Stream,0x1a4)!=0)throw new Exception("mkfifo "+Marshal.GetLastWin32Error());
+  chmod(ServicePaths.Stream,0x1a4);
+  new Thread(Run){IsBackground=true,Name="fifo-writer"}.Start();
+ }
+ public void Add(byte[] block){if(!queue.TryAdd(block)){queue.TryTake(out _);queue.TryAdd(block);Dropped++;}}
+ void Run(){
+  while(true){
+   try{
+    using var fifo=new FileStream(ServicePaths.Stream,FileMode.Open,FileAccess.Write,FileShare.ReadWrite,4096);Connected=true;Console.WriteLine("FIFO_READER_CONNECTED");Console.Out.Flush();
+    while(queue.TryTake(out var _)){}
+    foreach(var block in queue.GetConsumingEnumerable()){fifo.Write(block,0,block.Length);fifo.Flush();Written++;}
+   }catch(IOException){if(Connected)Console.WriteLine("FIFO_READER_GONE");Connected=false;Thread.Sleep(500);}
+  }
+ }
+}
+partial class EchoProbe {
+ static int Service(Action<int> cue){
+  uint original=getegid();bool changed=false;IntPtr mic=IntPtr.Zero,reference=IntPtr.Zero;var started=DateTime.UtcNow;
+  long hits=0,requests=0,failures=0;string lastError="";double lagMs=-1;bool aligned=false;
+  void WriteStatus(bool running){
+   try{File.WriteAllText(ServicePaths.Status+".tmp",JsonSerializer.Serialize(new{running,pid=Process.GetCurrentProcess().Id,startedUtc=started.ToString("o"),aligned,lagMs,hits,requests,failures,lastError}));File.Move(ServicePaths.Status+".tmp",ServicePaths.Status,true);}catch(Exception){}
+  }
+  try{
+   try{File.Delete(ServicePaths.Stop);}catch(Exception){}
+   OpenDevices(ref mic,ref reference,ref changed,1000000);
+   HaAssistant assistant=null;
+   // A failed preparation (e.g. Home Assistant not yet reachable after boot) is retried on the next hit.
+   try{assistant=HaAssistant.TryLoad();}catch(Exception e){lastError="assistant config: "+e.Message;Console.WriteLine("ASSISTANT_CONFIG_ERROR "+e.Message);}
+   try{assistant?.Prepare();if(assistant!=null)Console.WriteLine("ASSISTANT_PREPARED");}catch(Exception e){lastError="assistant: "+e.Message;Console.WriteLine("ASSISTANT_PREPARE_ERROR "+e.Message);}
+   var fifo=new FifoWriter();if(File.Exists(ServicePaths.Hits))File.Delete(ServicePaths.Hits);
+   var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new System.Collections.Generic.List<short>();var calibRef=new System.Collections.Generic.List<short>();
+   using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();
+   var a=new short[160];var b=new short[160];var c=new short[160];var block=new byte[2560];int blockFill=0;long totalMic=0,totalRef=0,lastHitPoll=0,lastStatus=0,quietUntil=0;
+   Task<(int shift,double lag,double correlation)> alignTask=null;Task assistantTask=null;
+   Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");
+   var clock=Stopwatch.StartNew();var reader=new AlsaReader(mic,reference,clock,(dev,buf,frames)=>(int)snd_pcm_readi(dev,buf,(UIntPtr)frames).ToInt64());reader.Start();
+   Console.WriteLine("SERVICE_STARTED assistant="+(assistant!=null));Console.Out.Flush();WriteStatus(true);
+   try{
+    while(!File.Exists(ServicePaths.Stop)){
+     bool received=false;
+     for(int items=0;items<40&&reader.Items.TryDequeue(out var item);items++){
+      int n=item.frames;var mono=EchoDsp.Mono(item.data,n);received=true;
+      if(item.source==0){micQ.Add(mono,n);totalMic+=n;calibMic?.AddRange(mono);}
+      else{var r16=resampler.Process(mono,n);refQ.Add(r16,r16.Length);totalRef+=r16.Length;calibRef?.AddRange(r16);}
+     }
+     if(reader.ErrorSource>=0&&reader.Items.IsEmpty)throw new Exception("PCM discontinuity "+reader.ErrorSource+" "+reader.ErrorCode+" at_ms="+reader.ErrorAtMs);
+     // One-time delay estimate after 8 s; with a silent TV the measured default (~100 ms) is used.
+     if(alignTask==null&&clock.ElapsedMilliseconds>8000){
+      var cm=calibMic.ToArray();var cr=calibRef.ToArray();calibMic=null;calibRef=null;
+      alignTask=Task.Run(()=>{
+       if(EchoDsp.Rms(cr,0,cr.Length)<20)return (shift:100*16-320,lag:-1.0,correlation:0.0);
+       var d=EchoDsp.Delay(EchoDsp.Resample(cm,16000,2000),EchoDsp.Resample(cr,16000,2000),1200,6000,1000);return (shift:d.lag*8-320,lag:d.lag*.5,correlation:d.correlation);
+      });
+     }
+     if(!aligned&&alignTask!=null&&alignTask.IsCompleted){
+      var r=alignTask.Result;long lead=micQ.Count-refQ.Count+r.shift+(totalRef-totalMic);if(lead>0)micQ.Drop((int)lead);else refQ.Drop((int)-lead);
+      int backlog=Math.Max(0,Math.Min(micQ.Count,refQ.Count)-160);micQ.Drop(backlog);refQ.Drop(backlog);
+      aligned=true;lagMs=r.lag;Console.WriteLine("SERVICE_ALIGNED lag_ms="+(r.lag<0?"default":r.lag.ToString(CultureInfo.InvariantCulture))+" correlation="+r.correlation.ToString("0.00",CultureInfo.InvariantCulture));
+     }
+     if(aligned)while(micQ.Count>=160&&refQ.Count>=160){
+      micQ.Take(a);refQ.Take(b);echo.Run(a,b,c);assistant?.Feed(c);
+      Buffer.BlockCopy(c,0,block,blockFill*2,320);blockFill+=160;if(blockFill==1280){fifo.Add((byte[])block.Clone());blockFill=0;}
+     }
+     if(!aligned){if(micQ.Count>16000*3)micQ.Drop(micQ.Count-16000*3);if(refQ.Count>16000*3)refQ.Drop(refQ.Count-16000*3);}
+     long now=clock.ElapsedMilliseconds;
+     if(now-lastHitPoll>=100){
+      lastHitPoll=now;
+      try{
+       if(File.Exists(ServicePaths.Hits)){
+        // Take the file atomically; the app's next append creates a new one.
+        var taking=ServicePaths.Hits+".taking";File.Move(ServicePaths.Hits,taking,true);var lines=File.ReadAllLines(taking);File.Delete(taking);
+        foreach(var line in lines){
+         var parts=line.Split(' ');if(parts.Length!=2)continue;hits++;
+         bool busy=assistantTask!=null&&!assistantTask.IsCompleted;
+         // Ignore hits while a request runs or shortly after our own answer (self-trigger protection).
+         if(busy||now<quietUntil){Console.WriteLine("SERVICE_HIT_IGNORED score="+parts[1]);continue;}
+         Console.WriteLine("SERVICE_HIT score="+parts[1]);
+         if(assistant!=null){requests++;assistantTask=ServiceRequest(assistant,()=>Interlocked.Exchange(ref quietUntil,clock.ElapsedMilliseconds+1500),e=>{Interlocked.Increment(ref failures);lastError=e;});}
+         else{GuidedOverlay.ShowState(AssistantIcon.State.Listening);Task.Delay(1500).ContinueWith(_=>GuidedOverlay.ShowState(AssistantIcon.State.Hidden));}
+        }
+       }
+      }catch(Exception e){Console.WriteLine("HITFILE_ERROR "+e.GetType().Name);}
+     }
+     if(now-lastStatus>=2000){lastStatus=now;WriteStatus(true);}
+     if(!received)Thread.Sleep(2);
+    }
+    Console.WriteLine("SERVICE_STOP_REQUESTED");
+   }finally{reader.Stop();}
+   snd_pcm_close(mic);mic=IntPtr.Zero;snd_pcm_close(reference);reference=IntPtr.Zero;Check(setegid(original),"restore group");changed=false;
+   assistant?.Finish();assistantTask?.Wait(30000);
+   WriteStatus(false);Console.WriteLine("SERVICE_CLOSED");return 0;
+  }catch(Exception e){lastError=e.Message;Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);WriteStatus(false);return 1;}
+  finally{if(mic!=IntPtr.Zero)snd_pcm_close(mic);if(reference!=IntPtr.Zero)snd_pcm_close(reference);if(changed)setegid(original);}
+ }
+ // One request: listening -> thinking -> answering (ducked as configured) or error. HaAssistant is reused, so it
+ // gets a fresh speech queue for every request.
+ static Task ServiceRequest(HaAssistant assistant,Action answered,Action<string> failed){
+  assistant.Reset();assistant.BeginSpeech();GuidedOverlay.ShowState(AssistantIcon.State.Listening);
+  return Task.Run(async()=>{
+   try{
+    if(!assistant.Prepared){assistant.Prepare();Console.WriteLine("ASSISTANT_PREPARED late");}
+    using var cancel=new CancellationTokenSource(40000);var clock=Stopwatch.StartNew();
+    var r=await assistant.Run(()=>GuidedOverlay.ShowState(AssistantIcon.State.Thinking),cancel.Token);
+    Console.WriteLine("SERVICE_RESULT text_chars="+(r.Text??"").Length+" answer_chars="+(r.Speech??"").Length+" ms="+clock.ElapsedMilliseconds);
+    if(r.Pcm!=null){var s=VoiceSettings.Read();GuidedOverlay.ShowState(AssistantIcon.State.Answering);AnswerAudio.Play(r.Pcm,s.duck,s.ratio);}
+    answered();GuidedOverlay.ShowState(AssistantIcon.State.Hidden);
+   }catch(Exception e){assistant.Finish();failed(e.Message);Console.WriteLine("SERVICE_REQUEST_ERROR "+e.GetType().Name+" "+e.Message);GuidedOverlay.ShowState(AssistantIcon.State.Error);await Task.Delay(3000);GuidedOverlay.ShowState(AssistantIcon.State.Hidden);answered();}
+  });
+ }
+}

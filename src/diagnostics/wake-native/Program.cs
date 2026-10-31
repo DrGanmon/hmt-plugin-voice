@@ -87,6 +87,8 @@ partial class Program {
  static int Main(string[] args){
 #if PACKAGED_TEST
   try{PreparePackage();}catch(Exception e){Console.WriteLine("PACKAGE_INIT_ERROR "+e.Message);return 1;}
+  // Voice service stream present: run the persistent detector (no test watchdog, no synthetic probes).
+  if(File.Exists(StreamPath)&&!File.Exists(StopPath)){try{FollowStream();return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
 #if MINIMAL_TEST
   try{Console.WriteLine("IDENTITY "+File.ReadAllText("/proc/self/attr/current").Trim());Console.WriteLine("PASS minimal package; no bundled native library, no models, no audio devices opened");return 0;}
   catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}

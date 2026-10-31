@@ -104,6 +104,8 @@ internal static class GuidedOverlay {
             var canvas=evas_object_evas_get(window);if(canvas==IntPtr.Zero)throw new Exception("overlay canvas");
             box=evas_object_rectangle_add(canvas);evas_object_move(box,1010,70);evas_object_resize(box,830,155);evas_object_pass_events_set(box,1);evas_object_show(box);
             title=Text(canvas,1040,95,34);subtitle=Text(canvas,1040,155,22);Set(-1);
+            // Quiet (service) mode: no cue box or text, only the assistant symbol when something happens.
+            if(Quiet){evas_object_hide(box);evas_object_hide(title);evas_object_hide(subtitle);}
             icon=new AssistantIcon(canvas,1770,930,46);
             // 10 fps: every frame repaints the full-screen SHM window in software, which competes with the capture loop.
             ecore_timer_add(0.1,IconCallback,IntPtr.Zero);
@@ -128,6 +130,7 @@ internal static class GuidedOverlay {
     // Wake word hit banner: shown for 1.5 s without blocking the capture thread, then the current cue returns.
     static int current=-1,hitSerial;
     public static void ShowHit(string score,bool listening=false){
+        if(Quiet)return;
         Queue.Enqueue(()=>{
             hitSerial++;
             evas_object_text_text_set(title,listening?"ERKANNT \u2013 JETZT FRAGE STELLEN":"ERKANNT: \u00bb"+(Prompt!=null&&!Silent?Prompt:"Okay Nabu")+"\u00ab");
@@ -137,8 +140,9 @@ internal static class GuidedOverlay {
         ecore_main_loop_thread_safe_call_async(DispatchCallback,IntPtr.Zero);
     }
     private static int RestoreState(IntPtr serial){if((int)serial==hitSerial&&current>=0&&current<3)Set(current);return 0;}
+    public static bool Quiet;
     private static void Set(int state){
-        current=state;
+        current=state;if(Quiet)return;
         string heading=state==-1?"TEST WIRD VORBEREITET":state==0?"BITTE STILL BLEIBEN":state==1?(Silent?"NICHTS SAGEN":"JETZT SPRECHEN"):state==2?"JETZT WIEDER STILL SEIN":state==3?"TEST BEENDET":"TEST ABGEBROCHEN";
         string next=Prompt==null?"":Silent?" Gleich: nichts sagen.":" Gleich sagen: \u00bb"+Prompt+"\u00ab";
         string detail=state==-1?"Bitte noch nicht sprechen."+next:state==0?"8 Sekunden: Fernsehton wird gemessen."+next:state==1?(Silent?"Diesmal bitte nichts sagen.":Prompt!=null?"Sage: \u00bb"+Prompt+"\u00ab":"8 Sekunden: Sprich normal einen Satz."):state==2?"4 Sekunden: Bitte nicht mehr sprechen.":state==3?"Nicht weiter sprechen. Danke!":"Bitte nicht weiter sprechen.";
