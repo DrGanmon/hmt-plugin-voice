@@ -504,4 +504,8 @@ Befund aus dem letzten Lauf: `LOOP_STALL ms=927 at_ms=28233` endete direkt vor `
 - Am Ende wird der Lese-Thread gestoppt und abgewartet, bevor die Geräte geschlossen werden.
 - Interne Warteschlangen fassen 12 s.
 
-Selbsttest: Leser mit nachgebildeter Lesefunktion (Daten, EAGAIN, Überlauf der Referenz wird gemeldet). Auf dem TV noch nicht ausgeführt.
+Selbsttest: Leser mit nachgebildeter Lesefunktion (Daten, EAGAIN, Überlauf der Referenz wird gemeldet).
+
+Am TV (31.10.2026, freigegeben, Pipeline „Zuhause“): kein `LOOP_STALL`, kein `READER_STALL`, kein `CAPTURE_STOPPED_EARLY`; Aufnahme lief bis zum Ende (23,85 s Spur), auch während einer 18,5-s-Antwort mit Ducking; Erkennung höchstens 0,09 s hinter Echtzeit, 16 ms je Block. Die Stillstände sind damit behoben.
+
+Achtung, Agentenaktion: STT erkannte „Wohnzimmer nicht raus.“; der Agent (Claude) schaltete daraufhin sechs Lichter im Wohnzimmer aus („Esstisch, Wohnzimmer, Wohnzimmer RGB, Fischis Light, Tv board und Couch Wled“) und meldete das in der gesprochenen Antwort. Die volle Pipeline darf laut Nutzerentscheidung Geräte steuern; ob die Aktion beabsichtigt war, klärt der Nutzer. Keine Rückschaltung ohne seine Zustimmung.
