@@ -550,3 +550,9 @@ Nach dem Helper-Update und dem Neustart des Sprachdienstes (freigegeben; Aufnahm
 Korrektur: Test-App 1.1.0 öffnet die FIFO mit `O_NONBLOCK` und wartet per `poll` (1 s), schreibt dabei weiter den Herzschlag, öffnet nach 2 s ohne Daten oder bei Schreiberende neu und endet über die Stopp-Datei in `sdk_tools/ht-voice.stop` (zusätzlich zu `/tmp`). Der Dienst beachtet beide Stopp-Dateien; der Helper schreibt beide und löscht beim Stopp den Herzschlag. Rechner-Test (`--follow-fifo`): Treffer vor und nach dem Ersetzen der FIFO, sauberes Ende über die Stopp-Datei.
 
 Am TV (31.10.2026, freigegeben): App 1.1.0 installiert (die hängende alte Instanz endete dabei), Helper aktualisiert (Aufnahme lief unter derselben PID weiter), Dienst neu gestartet: Dienst und Erkennung aktiv, eingemessen (65,5 ms). Gezielter Neustart-Test: Beim Stopp endeten Dienst und App, beim Start liefen beide neu an, Erkennung aktiv und eingemessen.
+
+### Lange Antworten (Geschichten): Fehler „answer size“ behoben
+
+Nutzer: „Okay Nabu, erzähle mir eine Geschichte“ führte zu einem Fehler. Log: `SERVICE_RESULT answer_chars=1356 … ms=20833` und `SERVICE_REQUEST_ERROR Exception answer size` (ebenso 806 Zeichen). Ursache: Die Wiedergabe ließ höchstens 30 s Ton zu (Testgrenze); außerdem wurde die ganze Antwort erst vollständig synthetisiert (gut 20 s Wartezeit).
+
+Korrektur: `AnswerAudio.PlayStream` spielt Teile ab, sobald sie eintreffen – eine Ausgabe und eine Absenkung für die ganze Antwort, insgesamt bis 5 Minuten, weiterhin zwischen 100-ms-Blöcken abbrechbar. `HaAssistant.SplitSpeech` teilt die Antwort an Satzenden (erster Teil höchstens 120, weitere höchstens 250 Zeichen; überlange Sätze an Komma/Leerzeichen; nichts geht verloren). Der Dienst rendert die Teile nacheinander per TTS und spielt den ersten, während die nächsten entstehen (`SERVICE_FIRST_AUDIO`). TTS-HTTP-Zeitlimit 60 s, Erkennung+Agent zusammen 90 s. Selbsttest für die Aufteilung; auf dem TV noch nicht installiert.

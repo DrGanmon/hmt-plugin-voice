@@ -212,6 +212,23 @@ sealed class HaAssistant {
   return reply;
  }
  public Task<byte[]> SpeakAsync(string message,CancellationToken cancel)=>string.IsNullOrWhiteSpace(message)||string.IsNullOrEmpty(ttsEngine)?Task.FromResult<byte[]>(null):Speak(ttsEngine,ttsLanguage,ttsVoice,message,cancel);
+ // Splits an answer at sentence ends into parts of at most ~250 characters (the first one shorter, so playback
+ // starts early); overlong sentences are split at commas or spaces. Nothing is dropped.
+ public static System.Collections.Generic.List<string> SplitSpeech(string text,int first=120,int rest=250){
+  var parts=new System.Collections.Generic.List<string>();var current=new StringBuilder();
+  foreach(Match m in Regex.Matches((text??"").Trim(),@"[^.!?…\n]+[.!?…]*\s*|\n+")){
+   var sentence=m.Value;int limit=parts.Count==0?first:rest;
+   while(sentence.Length>limit){
+    int cut=sentence.LastIndexOfAny(new[]{',',';',':'},limit-1);if(cut<limit/3)cut=sentence.LastIndexOf(' ',limit-1);if(cut<1)cut=limit-1;
+    if(current.Length>0){parts.Add(current.ToString().Trim());current.Clear();}
+    parts.Add(sentence.Substring(0,cut+1).Trim());sentence=sentence.Substring(cut+1);limit=rest;
+   }
+   if(current.Length+sentence.Length>limit&&current.Length>0){parts.Add(current.ToString().Trim());current.Clear();}
+   current.Append(sentence);
+  }
+  if(current.ToString().Trim().Length>0)parts.Add(current.ToString().Trim());
+  parts.RemoveAll(p=>p.Length==0);return parts;
+ }
  // Local stop words after the wake word; matched on the recognised text only, never sent to the agent.
  static readonly string[] StopWords={"stop","stopp","halt","abbrechen","abbruch","ruhe","aufhören","hör auf","sei still","schluss","stopp bitte","stop bitte","bitte stopp","bitte stop","still","pause"};
  public static bool IsStop(string text){
@@ -225,7 +242,7 @@ sealed class HaAssistant {
  static string Str(JsonElement e,string name)=>e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(name,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString():null;
  // Renders the answer with the pipeline's TTS engine as 16 kHz mono S16 WAV and returns the PCM samples.
  async Task<byte[]> Speak(string engine,string language,string voice,string message,CancellationToken cancel){
-  using var http=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(20)};
+  using var http=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(60)};
   http.DefaultRequestHeaders.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);
   var options=new System.Collections.Generic.Dictionary<string,object>{{"preferred_format","wav"},{"preferred_sample_rate",16000},{"preferred_sample_channels",1}};if(voice!=null)options["voice"]=voice;
   var body=new System.Collections.Generic.Dictionary<string,object>{{"engine_id",engine},{"message",message},{"options",options}};if(language!=null)body["language"]=language;
@@ -256,8 +273,11 @@ sealed class HaAssistant {
   BitConverter.GetBytes(-1).CopyTo(wav,40);o=WavPcm(wav);if(o.Length!=4)throw new Exception("streamed wav parse");BitConverter.GetBytes(pcm.Length).CopyTo(wav,40);
   BitConverter.GetBytes(22050).CopyTo(wav,24);try{WavPcm(wav);throw new InvalidOperationException();}catch(InvalidOperationException){throw new Exception("accepted 22050 Hz");}catch(Exception){}
   var h=new HaAssistant("http://x","t","p");h.BeginSpeech();var b=new short[160];for(int i=0;i<MaxSpeechSamples/160;i++)h.Feed(b);if(h.sink.Accepting||h.sink.Queue.Count!=MaxSpeechSamples/FrameSamples)throw new Exception("speech bound");
+  var story=string.Concat(System.Linq.Enumerable.Repeat("Es war einmal ein Fernseher, der zuhören konnte. Er wartete geduldig auf sein Wort, und wenn es kam, hörte er genau hin! ",12))+string.Concat(System.Linq.Enumerable.Repeat("sehr lang ",60));
+  var pieces=SplitSpeech(story);if(string.Join(" ",pieces).Replace(" ","")!=story.Replace(" ","").Trim()||pieces[0].Length>120||pieces.Exists(x=>x.Length>250)||pieces.Count<8)throw new Exception("split speech");
+  if(SplitSpeech("Kurz.").Count!=1||SplitSpeech("").Count!=0)throw new Exception("split speech short");
   foreach(var t in new[]{" Stopp.","Okay Nabu, stop!","ok nabu stopp","Hör auf","Halt!","sei still"})if(!IsStop(t))throw new Exception("stop not recognised: "+t);
   foreach(var t in new[]{"Wie spät ist es?","Stoppuhr starten","Wohnzimmer Licht aus","",null})if(IsStop(t))throw new Exception("false stop: "+t);
-  Console.WriteLine("PASS assistant client: WAV parsing, 8 s speech bound, local stop words");
+  Console.WriteLine("PASS assistant client: WAV parsing, 8 s speech bound, local stop words, sentence-wise answer split");
  }
 }

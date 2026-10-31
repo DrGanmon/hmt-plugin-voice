@@ -141,6 +141,7 @@ partial class EchoProbe {
  // conversation id (kept 5 minutes), speak the answer (ducked as configured) and optionally listen for a
  // follow-up without the wake word. Cancelled by the next hit; a cancelled conversation leaves the symbol alone.
  static string conversationId;static DateTime conversationAt;
+ static System.Collections.Generic.IEnumerable<byte[]> Prepend(byte[] first,System.Collections.Generic.IEnumerable<byte[]> rest){yield return first;foreach(var item in rest)yield return item;}
  static async Task Conversation(HaAssistant assistant,Task previous,CancellationToken cancel,Action<string> failed){
   if(previous!=null)await Task.WhenAny(previous,Task.Delay(3000));
   void Show(AssistantIcon.State s){if(!cancel.IsCancellationRequested)GuidedOverlay.ShowState(s);}
@@ -148,7 +149,7 @@ partial class EchoProbe {
    for(int turn=0;turn<5&&!cancel.IsCancellationRequested;turn++){
     assistant.Reset();assistant.BeginSpeech();Show(AssistantIcon.State.Listening);
     if(!assistant.Prepared){await Task.Run(assistant.Prepare);Console.WriteLine("ASSISTANT_PREPARED late");}
-    using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);limit.CancelAfter(40000);var clock=Stopwatch.StartNew();
+    using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);limit.CancelAfter(90000);var clock=Stopwatch.StartNew();
     var text=await assistant.RecognizeAsync(()=>Show(AssistantIcon.State.Thinking),limit.Token);
     Console.WriteLine("SERVICE_TEXT chars="+text.Length+" turn="+turn);
     if(text.Length==0){Console.WriteLine("SERVICE_NO_SPEECH");Show(AssistantIcon.State.Hidden);return;}
@@ -156,9 +157,20 @@ partial class EchoProbe {
     Show(AssistantIcon.State.Thinking);
     var reply=await assistant.AskAsync(text,(DateTime.UtcNow-conversationAt).TotalMinutes<5?conversationId:null,limit.Token);
     if(!string.IsNullOrEmpty(reply.ConversationId)){conversationId=reply.ConversationId;conversationAt=DateTime.UtcNow;}
-    var pcm=await assistant.SpeakAsync(reply.Speech,limit.Token);
     Console.WriteLine("SERVICE_RESULT answer_chars="+(reply.Speech??"").Length+" continue="+reply.Continue+" ms="+clock.ElapsedMilliseconds);
-    if(pcm!=null&&!cancel.IsCancellationRequested){var s=VoiceSettings.Read();Show(AssistantIcon.State.Answering);await Task.Run(()=>AnswerAudio.Play(pcm,s.duck,s.ratio,cancel));conversationAt=DateTime.UtcNow;}
+    // Sentence-wise TTS: the first part plays while the next ones are rendered; one ducking for the whole answer.
+    var pieces=HaAssistant.SplitSpeech(reply.Speech);
+    if(pieces.Count>0&&!cancel.IsCancellationRequested){
+     using var parts=new BlockingCollection<byte[]>(3);
+     var producer=Task.Run(async()=>{try{foreach(var piece in pieces){if(cancel.IsCancellationRequested)break;var pcm=await assistant.SpeakAsync(piece,cancel);if(pcm!=null)parts.Add(pcm,cancel);}}finally{parts.CompleteAdding();}});
+     byte[] first=null;try{first=parts.Take(cancel);}catch(InvalidOperationException){}
+     if(first!=null){
+      Console.WriteLine("SERVICE_FIRST_AUDIO parts="+pieces.Count+" ms="+clock.ElapsedMilliseconds);
+      var s=VoiceSettings.Read();Show(AssistantIcon.State.Answering);
+      await Task.Run(()=>AnswerAudio.PlayStream(Prepend(first,parts.GetConsumingEnumerable(cancel)),s.duck,s.ratio,cancel));conversationAt=DateTime.UtcNow;
+     }
+     try{await producer;}catch(OperationCanceledException){}
+    }
     var mode=VoiceSettings.FollowUp();
     if(cancel.IsCancellationRequested||!(mode=="always"||mode=="auto"&&reply.Continue)){Show(AssistantIcon.State.Hidden);return;}
     Console.WriteLine("SERVICE_FOLLOW_UP mode="+mode);
