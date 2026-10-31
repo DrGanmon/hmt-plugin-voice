@@ -100,6 +100,19 @@ partial class Program {
    +" mel_ms_avg="+(engine.MelMs/times.Count).ToString("0.00",ci)+" embedding_ms_avg="+(engine.EmbeddingMs/times.Count).ToString("0.00",ci)+" classifier_ms_avg="+(engine.ClassifierMs/times.Count).ToString("0.00",ci)
    +" wall_ms="+wall.Elapsed.TotalMilliseconds.ToString("0",ci)+" cpu_ms="+cpu.ToString("0",ci)+" realtime_load="+(cpu/audioMs).ToString("0.000",ci)+" peak_rss_kb="+(process.PeakWorkingSet64/1024));
  }
+ // Scores a microphone track written by the guided EchoProbe run; prints only scores, never audio.
+ static void ScoreMicrophone(string path,string label){
+  var bytes=File.ReadAllBytes(path);if(bytes.Length>16000*2*30)throw new Exception("microphone file too large");
+  var samples=new short[bytes.Length/2];Buffer.BlockCopy(bytes,0,samples,0,samples.Length*2);
+  var ci=System.Globalization.CultureInfo.InvariantCulture;var chunk=new short[WakeEngine.Chunk];float max=0;int at=0;var peaks=new List<string>();
+  using var engine=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");
+  for(int start=0;start+WakeEngine.Chunk<=samples.Length;start+=WakeEngine.Chunk){
+   Array.Copy(samples,start,chunk,0,chunk.Length);float score=engine.Process(chunk);
+   if(score>max){max=score;at=engine.Chunks;}
+   if(score>=0.05f)peaks.Add((engine.Chunks*0.08).ToString("0.00",ci)+"s:"+score.ToString("0.000",ci));
+  }
+  Console.WriteLine("MIC_RESULT "+label+" chunks="+engine.Chunks+" max_score="+max.ToString("0.0000",ci)+" at_s="+(at*0.08).ToString("0.00",ci)+" detected="+(max>=0.7f)+" xnnpack="+engine.Xnnpack+" peaks="+(peaks.Count==0?"-":string.Join(",",peaks)));
+ }
  static void Chain(string pcmPath,string outPath){
   var bytes=File.ReadAllBytes(pcmPath);if(bytes.Length>16000*2*600)throw new Exception("input too large");
   var samples=new short[bytes.Length/2];Buffer.BlockCopy(bytes,0,samples,0,samples.Length*2);

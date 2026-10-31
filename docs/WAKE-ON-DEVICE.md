@@ -1,6 +1,6 @@
 # openWakeWord direkt auf dem TV: Kompatibilitätsprüfung
 
-Stand: 30.10.2026, abends. Die Abschnitte unten sind chronologisch; diese Zusammenfassung gibt den aktuellen Stand wieder.
+Stand: 31.10.2026. Die Abschnitte unten sind chronologisch; diese Zusammenfassung gibt den aktuellen Stand wieder.
 
 **Nachgewiesen auf dem TV (nur synthetische Eingaben, kein Mikrofon):**
 
@@ -9,9 +9,11 @@ Stand: 30.10.2026, abends. Die Abschnitte unten sind chronologisch; diese Zusamm
 - Mit XNNPACK (Embedding und Klassifikator): 13,5 ms Median, 16,7 ms p95 pro 80-ms-Block, 0,16 CPU-Kerne. Ohne XNNPACK: 43 ms, 0,49 Kerne. HyperTizen-Aufnahme und YouTube blieben während der Messläufe unbeeinträchtigt.
 - Die frühere Installationsablehnung `-22` lag am Installationsweg (`pkgcmd` im SDK-Benutzerkontext), nicht an Signatur, Bibliothek oder Modellen.
 
-**Nicht nachgewiesen:** Treffer bei echt gesprochenem „Okay Nabu“, Mikrofonbetrieb mit Echo-Unterdrückung im Stream, Dauerbetrieb, Autostart, Standby. Die früheren Home-Assistant-Pipelineversuche sind kein Nachweis für die lokale Erkennung.
+- **Erster Treffer mit echter Stimme auf dem TV (31.10.):** geführter Mikrofontest bei laufendem YouTube; Echo-Unterdrückung und Wake-Word-Kette liefen auf dem TV, nur Scores verließen ihn. Echo-unterdrückte Spur: Score 0,93 in der Sprechphase („Okay Nabu, wie spät ist es?“), Rohspur: 0,20. In den Phasen nur mit TV-Ton kein Score über 0,05.
 
-**Nächste Schritte:** Positivtest mit echter Sprache (z. B. Piper-TTS über Home Assistant nach Freigabe, lokal ausgewertet); danach begrenzter Mikrofontest mit Streaming-AEC und synchronisierten Overlay-Hinweisen; nur Treffer/Score-Metriken verlassen den TV.
+**Nicht nachgewiesen:** Erkennungs- und Fehlalarmrate über mehrere Versuche, Echtzeitbetrieb (AEC und Erkennung laufen bisher nach der Aufnahme auf gepufferten Daten), Dauerbetrieb, Autostart, Standby, Weiterleitung an Home Assistant nach einem Treffer. Die früheren Home-Assistant-Pipelineversuche sind kein Nachweis für die lokale Erkennung; Home Assistant ist an der Erkennung nicht beteiligt.
+
+**Nächste Schritte:** Wiederholte geführte Tests (Treffer- und Fehlalarmrate, verschiedene Abstände und Lautstärken); dann Streaming-Betrieb (Mikrofon und Referenz blockweise, Speex-AEC je 10 ms, Erkennung je 80 ms) mit Trefferanzeige im Overlay; erst danach nach einem Treffer ein begrenztes Sprachfenster an Home Assistant.
 
 ## Werkzeuge im Überblick
 
@@ -21,7 +23,9 @@ Stand: 30.10.2026, abends. Die Abschnitte unten sind chronologisch; diese Zusamm
 | `tools/check_wake_runtime.py [--xnnpack] [--emulate]` | ABI-/glibc-Prüfung, ARM-Emulation mit `synthetic.cc` | nein |
 | `tools/wake_reference.py`, `tools/wake_compare.py [--xnnpack]` | openWakeWord-Referenz und blockweiser Vergleich mit `WakeEngine` | nein |
 | `tools/build_wake_package.py [--variant] [--distributor] [--runtime]` | signierte Testpakete, lokale Signaturprüfung (`src/diagnostics/package-verify`) | nein |
+| `tools/wake_tts_test.py` | Positivtest ohne TV: lokale Piper-Sprachausgabe von Home Assistant als Testaudio, Auswertung mit `WakeEngine` auf dem Rechner | nein |
 | `tools/wake_install_test.py stage/install/result/cleanup/launch/launch-result/restore` | Installation über `vd_appinstall`, Start über `was_execute` (`src/diagnostics/sdb-install`), Ergebnis, Aufräumen | ja, nur nach Freigabe |
+| `tools/wake_install_test.py mic-stage/mic-capture/mic-log/mic-cleanup` | geführter Mikrofontest; Spuren nur temporär auf dem TV, Auswertung in der Test-App | ja, nur nach Freigabe |
 
 ## Lesend bestätigter Bestand
 
@@ -256,3 +260,35 @@ Freigegebene Update-Installation (`Update|SUCCESS`, Version 0.3.0) und ein Start
 `CHAIN_SUMMARY` meldet `xnnpack=embedding=on,classifier=on`. Kontrollwerte TV gegen Rechner (ohne XNNPACK): Score ab Block 15 max. 2,0·10⁻⁹, Embedding-Summe max. 0,0022. Der einzelne erste Embedding-Aufruf der Modellprüfung dauerte 46,8 ms (Initialisierung des Delegaten); im Strom 10,7 ms.
 
 Während des 5,6-s-Laufs: HyperTizen ohne Aufnahmeintervalle über 100 ms, ohne Fehler und Neuverbindungen; YouTube mit derselben PID; kein Testprozess mehr aktiv; Werkzeug entfernt. Das Testpaket `org.example.htwake` 0.3.0 bleibt installiert (unsichtbar, ohne Autostart). Ein Entfernen ist noch nicht vorbereitet; `pkgcmd -u` im SDK-Kontext ist wegen des Benutzerkontexts voraussichtlich ungeeignet.
+
+## Positivtest mit synthetischer Sprache (ohne TV)
+
+`tools/wake_tts_test.py` lässt die lokale Piper-Engine von Home Assistant (`tts.piper`, REST `tts_get_url`, keine Wiedergabe auf einem Mediaplayer) Testsätze als WAV erzeugen; Cloud-Engines (Google, OpenAI) wurden bewusst nicht verwendet. Home Assistant erkennt dabei nichts – die Erkennung läuft ausschließlich in `WakeEngine`. Umwandlung lokal mit ffmpeg auf 16 kHz Mono, je 1 s Stille davor und danach.
+
+| Satz (Piper) | Score |
+| --- | --- |
+| de: „Okay Nabu, wie spät ist es?“ | **0,966** (Referenz identisch, 2·10⁻⁸) |
+| de: „Okay Nabu, wie wird das Wetter?“ | 0,60 |
+| de: „Okay Nabu“, „Okay Nabu.“, „Okay, Nabu!“, „Hey, okay Nabu“, „Okay Nabu, mach das Licht an.“ | 0,003–0,04 |
+| en_US / en_GB: „Okay Nabu, what time is it?“ | **0,955 / 0,971** |
+| en_US / en_GB: „Okay Nabu“ | 0,55 / 0,22 |
+| Gegenproben „Okay“, „Nabu“, „Guten Abend, wie wird das Wetter morgen?“ | ≤ 0,001 |
+
+Das isoliert gesprochene „Okay Nabu“ der Kunststimmen erreicht die Schwelle 0,7 nicht, auch mit bis zu 3 s Nachlauf. Ob das an der Prosodie der Kunststimmen liegt, zeigt erst der Test mit echter Stimme.
+
+## Geführter Mikrofontest mit Erkennung auf dem TV (31.10.2026)
+
+Ablauf (`tools/wake_install_test.py`): Update des Testpakets auf 0.4.0 (XNNPACK); `mic-stage` überträgt EchoProbe; `mic-capture` startet `EchoProbe.dll --guided` mit `HT_WAKE_PCM_DIR=/home/owner/share/tmp/sdk_tools` (andere Verzeichnisse werden abgelehnt). Die bekannten Overlay-Hinweise (0–8 s still, 8–16 s grün „JETZT SPRECHEN“, 16–20 s still) sind an die Aufnahme gekoppelt. Nach Schließen der Geräte und Rücksetzen der Gruppe schreibt EchoProbe die ausgerichtete Roh- und AEC-Spur (je 19,95 s, 16 kHz Mono) nur als temporäre Dateien auf den TV. `launch` startet die Test-App; liegen die Spuren vor, wertet sie sie mit `WakeEngine` aus (`MIC_RESULT`, nur Scores) und überspringt den synthetischen Messlauf. `mic-cleanup` löscht Spuren, EchoProbe und Log. Kein Upload, kein Home Assistant.
+
+Freigegebener Lauf bei laufendem YouTube, gesprochen „Okay Nabu, wie spät ist es?“:
+
+| Spur | max. Score | Zeitpunkt | erkannt (≥ 0,7) |
+| --- | --- | --- | --- |
+| Mikrofon roh | 0,20 | 11,9 s | nein |
+| Echo-unterdrückt (Speex, auf dem TV) | **0,93** | 11,4 s | **ja** |
+
+Sprechphase laut Aufnahme 7,9–15,9 s; Scores ≥ 0,05 nur zwischen 11,3 und 12,1 s, in den Phasen nur mit TV-Ton keiner. AEC-Kennzahlen: TV-only 9,8 dB, Sprechphase 4,0 dB, Erholung 15,6 dB Absenkung; Verzögerung 104 ms. Die Echo-Unterdrückung ist für die Erkennung bei laufendem TV-Ton entscheidend.
+
+Danach: alle temporären Dateien entfernt (geprüft), kein Test- oder EchoProbe-Prozess aktiv, YouTube mit derselben PID, HyperTizen verbunden. Hinweis: HyperTizen lief heute bereits vor dem ersten Eingriff unter neuer PID 23992 (Aufnahmeprozess etwa um 09:58 neu gestartet, TV-Uptime 4,7 h); das steht nicht im Zusammenhang mit diesen Tests.
+
+Einordnung: Ein einzelner Treffer, eine Person, ein Abstand, ein TV-Inhalt. Erkennungsrate, Fehlalarme und Echtzeitbetrieb sind noch offen; AEC und Erkennung arbeiten hier nach der Aufnahme auf gepufferten Daten.

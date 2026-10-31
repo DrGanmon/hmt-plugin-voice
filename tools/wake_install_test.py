@@ -8,6 +8,9 @@ cleanup: remove only the staged files and log of this test.
 launch --approved: stage only the installer tool, record running apps, start the test app once via `0 was_execute`.
 launch-result: app result log, running apps and capture state (read only), then remove the staged tool.
 restore --approved: bring back the recorded foreground app (YouTube) only if it was displaced.
+mic-stage / mic-capture --approved / mic-log / mic-cleanup: guided EchoProbe run (overlay cues) that leaves the
+ aligned raw and echo-cancelled microphone tracks only as temporary files on the TV; `launch` then scores them
+ inside the test app and only scores leave the TV. mic-cleanup deletes the tracks and the staged EchoProbe.
 Never kills, uninstalls or replaces other packages."""
 import argparse,json,time,hashlib,shlex,os,sys
 from common import ROOT,dotnet,environment,run
@@ -87,9 +90,30 @@ def restore(approved):
  stage(None,True);d=backup();save(d,'restore-consent',{'app':FOREGROUND})
  sdk(d,'restore','/usr/bin/dotnet '+REMOTE+'SdbInstall.dll --launch '+FOREGROUND+' </dev/null 2>&1 | tail -c 2000; printf RESTORE_DONE')
  sdk(d,'restore-cleanup','rm -f '+' '.join(shlex.quote(REMOTE+n) for n in TOOL)+'; printf CLEANUP_DONE')
+ECHO=['EchoProbe.dll','EchoProbe.runtimeconfig.json','EchoProbe.deps.json'];ECHO_LOG=REMOTE+'ht-wake-echo.log'
+MIC_FILES=[REMOTE+'ht-wake-mic-raw.pcm',REMOTE+'ht-wake-mic-aec.pcm']
+def mic_stage():
+ out=ROOT/'.local/build/echo'
+ run([dotnet(),'build',ROOT/'src/diagnostics/echo/EchoProbe.csproj','-c','Release','-o',out,'--no-incremental','--disable-build-servers','-p:RestoreConfigFile='+str(ROOT/'config/NuGet.offline.config')],environment(),'build-echo.log')
+ run([dotnet(),out/'EchoProbe.dll','--selftest'],{**environment(),'DOTNET_ROLL_FORWARD':'Major'},'selftest-echo.log')
+ d=backup(True);capture(d,'before-mic-stage')
+ for path in [out/n for n in ECHO]:
+  r=upload(path);expected=hashlib.sha256(path.read_bytes()).hexdigest()
+  if r.get('sha256')!=expected or r.get('bytes')!=path.stat().st_size:raise RuntimeError('Upload nicht bestätigt: '+path.name)
+  save(d,'upload-'+path.name,r);print('STAGED',path.name,r['bytes'])
+def mic_capture(approved):
+ if not approved:raise SystemExit('Mikrofontest nur mit --approved nach ausdrücklicher Freigabe')
+ d=backup();save(d,'mic-consent',{'guided_capture_approved':True,'audio_leaves_tv':False})
+ capture(d,'before-mic');running(d,'running-before-mic')
+ sdk(d,'mic-launch','(HT_WAKE_PCM_DIR=/home/owner/share/tmp/sdk_tools /usr/bin/dotnet '+REMOTE+'EchoProbe.dll --guided; printf "ECHO_EXIT=%s\\n" "$?") </dev/null >'+ECHO_LOG+' 2>&1 & printf "ECHO_PID=%s\\n" "$!"')
+def mic_log():
+ d=backup();sdk(d,'mic-log','cat '+ECHO_LOG+' 2>&1 | grep -v -i "warn" | tail -c 5000; ls -la '+' '.join(MIC_FILES)+' 2>&1')
+def mic_cleanup():
+ d=backup();names=' '.join(MIC_FILES+[REMOTE+n for n in ECHO]+[ECHO_LOG])
+ sdk(d,'mic-cleanup','rm -f '+names+'; ls '+names+' 2>&1 | grep -c "No such file"; printf CLEANUP_DONE')
 def main():
- os.umask(0o077);p=argparse.ArgumentParser();p.add_argument('step',choices=['stage','install','result','cleanup','launch','launch-result','restore']);p.add_argument('file',nargs='?',choices=sorted(packages()));p.add_argument('--approved',action='store_true')
+ os.umask(0o077);p=argparse.ArgumentParser();p.add_argument('step',choices=['stage','install','result','cleanup','launch','launch-result','restore','mic-stage','mic-capture','mic-log','mic-cleanup']);p.add_argument('file',nargs='?',choices=sorted(packages()));p.add_argument('--approved',action='store_true')
  a=p.parse_args()
  if a.step in ['stage','install','result','cleanup'] and not a.file:p.error('Paketdatei erforderlich')
- {'stage':lambda:stage(a.file),'install':lambda:install(a.file,a.approved),'result':lambda:result(a.file),'cleanup':lambda:cleanup(a.file),'launch':lambda:launch(a.approved),'launch-result':launch_result,'restore':lambda:restore(a.approved)}[a.step]()
+ {'stage':lambda:stage(a.file),'install':lambda:install(a.file,a.approved),'result':lambda:result(a.file),'cleanup':lambda:cleanup(a.file),'launch':lambda:launch(a.approved),'launch-result':launch_result,'restore':lambda:restore(a.approved),'mic-stage':mic_stage,'mic-capture':lambda:mic_capture(a.approved),'mic-log':mic_log,'mic-cleanup':mic_cleanup}[a.step]()
 if __name__=='__main__':main()

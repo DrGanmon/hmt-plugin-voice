@@ -14,6 +14,7 @@ class EchoProbe {
  [DllImport(Alsa)] static extern IntPtr snd_pcm_readi(IntPtr pcm,short[] buffer,UIntPtr frames);
  [DllImport("libc.so.6")] static extern uint getegid();
  [DllImport("libc.so.6",SetLastError=true)] static extern int setegid(uint gid);
+ [DllImport("libc.so.6",SetLastError=true)] static extern int chmod(string path,uint mode);
  static void Check(int code,string action){if(code<0)throw new Exception(action+" "+code);}
  static int Main(string[] args){
   if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();return 0;}
@@ -72,6 +73,16 @@ class EchoProbe {
     int begin=Math.Max(0,(int)(cueTimes[1]*16)-mi),end=Math.Min(length,(int)(cueTimes[2]*16)-mi);
     if(end-begin<16000*7)throw new Exception("speech interval too short");
     AssistUpload.Send(microphone,mi+begin,output,begin,end-begin);
+   }
+   // On-device wake test: keep the aligned raw and echo-cancelled tracks as temporary files on the TV only;
+   // the packaged wake word app scores them and the host deletes them. Nothing is uploaded.
+   var wakeDir=Environment.GetEnvironmentVariable("HT_WAKE_PCM_DIR");
+   if(guided&&wakeDir!=null){
+    if(wakeDir!="/home/owner/share/tmp/sdk_tools")throw new Exception("wake PCM directory not allowed");
+    foreach(var (name,data,offset) in new[]{("ht-wake-mic-raw.pcm",microphone,mi),("ht-wake-mic-aec.pcm",output,0)}){
+     var bytes=new byte[length*2];Buffer.BlockCopy(data,offset*2,bytes,0,bytes.Length);var path=Path.Combine(wakeDir,name);File.WriteAllBytes(path,bytes);Check(chmod(path,0x1a4),"chmod");
+    }
+    Console.WriteLine("WAKE_PCM_WRITTEN seconds="+(length/16000.0).ToString(CultureInfo.InvariantCulture)+" speech_from_s="+((cueTimes[1]-mi/16.0)/1000).ToString("0.00",CultureInfo.InvariantCulture)+" speech_to_s="+((cueTimes[2]-mi/16.0)/1000).ToString("0.00",CultureInfo.InvariantCulture));
    }
    Console.WriteLine("RESULT "+JsonSerializer.Serialize(new{microphoneFrames=nm,referenceFrames=nr,microphoneSeconds=nm/16000.0,referenceSeconds=nr/48000.0,frameDurationDifferenceMs=(nm/16000.0-nr/48000.0)*1000,referenceSilent,earlyLagMs=referenceSilent?(double?)null:early.lag*.5,earlyCorrelation=early.correlation,lateLagMs=referenceSilent?(double?)null:late.lag*.5,lateCorrelation=late.correlation,alignedShiftMs=shift/16.0,scoredSeconds=3,beforeRms=before,afterRms=after,referenceRms=refRms,reductionDb=20*Math.Log10(Math.Max(before,1e-9)/Math.Max(after,1e-9)),outputNonSilent=after>1,rawOutputCorrelation=EchoDsp.Correlation(microphone,mi,output,score,length-score),processingMs=compute.Elapsed.TotalMilliseconds}));return 0;
   }catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}
