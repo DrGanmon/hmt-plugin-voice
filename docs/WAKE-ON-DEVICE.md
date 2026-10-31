@@ -568,3 +568,13 @@ Umsetzung: `AnswerAudio` stellt die geschriebenen Samples (`PublishReference`) b
 Nach dem Update auf die Barge-in-Stufe scheiterte eine Geschichte-Anfrage: Der Dienst stürzte zweimal kurz nacheinander mit `PCM discontinuity 1 -32` ab (Referenz-Überlauf; zweiter Lauf nach 25 s ohne Nutzeraktivität); die Überwachung startete ihn jeweils neu, der dritte Lauf war stabil. Ursache: Der TV lagerte stark aus (1,8 GB RAM, Swap zu 82 % belegt, Last 16 bei 4 Kernen mit 30–60 % Auslastung). Größte Verbraucher waren Samsung-Dienste, Netflix, HbbTV und AirPlay im Hintergrund; der Sprachdienst selbst belegt rund 37 MB. Unter solchem Druck bekommt der Lese-Thread gelegentlich über 1 s keine Zeit.
 
 Korrektur: Im Dienstmodus beendet ein Überlauf den Dienst nicht mehr. Der Lese-Thread stoppt und startet beide Geräte gemeinsam neu (`snd_pcm_drop/prepare/start`) und meldet eine Neusynchronisation; die Verarbeitung leert die Warteschlangen und richtet mit der bekannten Verzögerung neu aus, sobald beide wieder Daten haben. Laufende Anfragen und Antworten laufen weiter. `ALSA_BUFFER` protokolliert die tatsächlichen Puffergrößen, `READER_RECOVERED` jede Wiederaufnahme; die Seite zeigt „audio-neustarts“. Live- und geführte Tests brechen weiterhin ab. Selbsttest für die Wiederaufnahme.
+
+### Last senken: Sprachdienst und LED-Aufnahme
+
+Messung am TV (31.10.2026, lesend, `top`): Sprachdienst 36 %, LED-Aufnahme 35 %, Wake-Word-App 23 %, YouTube 14 % (je bezogen auf einen Kern); Systemlast 16 vor allem durch Auslagern, Kerne nur zu 35–40 % ausgelastet. Größte Speicherbelegung durch Samsung-Dienste und Hintergrund-Apps (Content-Dienst 90 MB, Netflix 66 MB, AmbientApp 66 MB, HbbTV 62 MB, AirPlay 56 MB); unsere Prozesse je 18–37 MB.
+
+Sprachdienst: zweite AEC-Stufe nur während einer eigenen Antwort und 1,5 s danach; TV-AEC mit 300 ms statt 500 ms Filter (Verzögerung ist ausgerichtet); Resampler-Qualität 3 statt 5 für die Referenz.
+
+LED-Aufnahme (`src/runner/Program.cs`): Die Ausgabe an HyperHDR lief mit 50 Sendungen pro Sekunde, obwohl nur ~15 neue Bilder pro Sekunde entstehen (Statistik: 457 130 gesendet, 168 721 verändert); jede Sendung kodierte PNG, Base64 und JSON neu und schrieb alle 10 Sendungen den Status. Jetzt wird nur bei einem neuen Bild gesendet, ein unverändertes spätestens nach 500 ms wiederholt (HyperHDR-Priorität mit 1000 ms Dauer bleibt erhalten); Mindestabstand 20 ms wie bisher. Mit abgeschalteter HyperHDR-Glättung zeigen die LEDs dasselbe. HDR-Pfad und direkter WLED-Pfad unverändert. Tests (`make test`, `make test-flat`) bestanden.
+
+Empfehlungen an den Nutzer (nicht von uns ausgeführt): HbbTV und AirPlay in den TV-Einstellungen abschalten, falls ungenutzt; Netflix im Hintergrund schließen; gelegentlich neu starten.

@@ -87,11 +87,13 @@ partial class EchoProbe {
    try{assistant?.Prepare();if(assistant!=null)Console.WriteLine("ASSISTANT_PREPARED");}catch(Exception e){lastError="assistant: "+e.Message;Console.WriteLine("ASSISTANT_PREPARE_ERROR "+e.Message);}
    var fifo=new FifoWriter();if(File.Exists(ServicePaths.Hits))File.Delete(ServicePaths.Hits);
    var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new System.Collections.Generic.List<short>();var calibRef=new System.Collections.Generic.List<short>();
-   using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();
+   // Lower load for continuous operation: resampler quality 3 is enough for an AEC reference, and the TV stage
+   // needs only a 300 ms tail because the delay is compensated by the alignment.
+   using var resampler=new EchoDsp.StreamResampler(48000,16000,3);using var echo=new EchoDsp.Canceller(4800);
    // Second stage: removes our own answer using the exact played samples as reference (barge-in), whatever path
    // the TV uses for it. Runs continuously; with no answer playing its reference is silence.
    using var echoOwn=new EchoDsp.Canceller();AnswerAudio.PublishReference=true;var playQ=new SampleQueue();var p=new short[160];var c2=new short[160];
-   double sMic=0,sRef=0,sOut=0,sOwn=0,sPlay=0;int levelBlocks=0;
+   double sMic=0,sRef=0,sOut=0,sOwn=0,sPlay=0;int levelBlocks=0,ownTail=0;
    var a=new short[160];var b=new short[160];var c=new short[160];var block=new byte[2560];int blockFill=0;long totalMic=0,totalRef=0,lastHitPoll=0,lastStatus=0;
    Task<(int shift,double lag,double correlation)> alignTask=null;Task assistantTask=null;CancellationTokenSource conversation=null;
    Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");
@@ -129,8 +131,11 @@ partial class EchoProbe {
       micQ.Take(a);refQ.Take(b);echo.Run(a,b,c);
       while(AnswerAudio.Played.TryDequeue(out var played))playQ.Add(played,played.Length);
       if(playQ.Count>16000)playQ.Drop(playQ.Count-16000);
-      if(!playQ.Take(p))Array.Clear(p,0,p.Length);
-      echoOwn.Run(c,p,c2);assistant?.Feed(c2);
+      // The own-playback stage only runs while an answer plays and 1.5 s after it (echo tail); otherwise it is idle.
+      bool ownActive=AnswerAudio.Playing||playQ.Count>0||ownTail>0;
+      if(AnswerAudio.Playing||playQ.Count>0)ownTail=150;else if(ownTail>0)ownTail--;
+      if(ownActive){if(!playQ.Take(p))Array.Clear(p,0,p.Length);echoOwn.Run(c,p,c2);}else Array.Copy(c,c2,160);
+      assistant?.Feed(c2);
       Buffer.BlockCopy(c2,0,block,blockFill*2,320);blockFill+=160;if(blockFill==1280){fifo.Add((byte[])block.Clone());blockFill=0;}
       // Diagnostics while an answer plays: levels of microphone, TV reference, both AEC outputs and our playback.
       if(AnswerAudio.Playing){

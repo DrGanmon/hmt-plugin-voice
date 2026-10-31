@@ -17,7 +17,7 @@ static class EchoDsp {
  // Block-wise resampler for live operation; keeps the speex state between calls.
  public sealed class StreamResampler:IDisposable {
   IntPtr state;readonly int from,to;
-  public StreamResampler(int from,int to){this.from=from;this.to=to;int error;state=speex_resampler_init(1,(uint)from,(uint)to,5,out error);if(state==IntPtr.Zero||error!=0)throw new Exception("resampler init "+error);}
+  public StreamResampler(int from,int to,int quality=5){this.from=from;this.to=to;int error;state=speex_resampler_init(1,(uint)from,(uint)to,quality,out error);if(state==IntPtr.Zero||error!=0)throw new Exception("resampler init "+error);}
   public short[] Process(short[] input,int count){
    var block=new short[count];Array.Copy(input,block,count);uint n=(uint)count,m=(uint)((long)count*to/from+64);var output=new short[m];
    int rc=speex_resampler_process_int(state,0,block,ref n,output,ref m);if(rc!=0||n!=count)throw new Exception("resampler incomplete "+rc);Array.Resize(ref output,(int)m);return output;
@@ -41,7 +41,7 @@ static class EchoDsp {
   }return(found,best);
  }
  public sealed class Canceller:IDisposable {
-  IntPtr state;public Canceller(){state=speex_echo_state_init(160,8000);if(state==IntPtr.Zero)throw new Exception("AEC init");int rate=16000;if(speex_echo_ctl(state,24,ref rate)!=0){speex_echo_state_destroy(state);state=IntPtr.Zero;throw new Exception("AEC rate");}}
+  IntPtr state;public Canceller(int filterLength=8000){state=speex_echo_state_init(160,filterLength);if(state==IntPtr.Zero)throw new Exception("AEC init");int rate=16000;if(speex_echo_ctl(state,24,ref rate)!=0){speex_echo_state_destroy(state);state=IntPtr.Zero;throw new Exception("AEC rate");}}
   public void Run(short[] mic,short[] reference,short[] output){if(mic.Length!=160||reference.Length!=160||output.Length!=160)throw new ArgumentException();speex_echo_cancellation(state,mic,reference,output);}
   public void Dispose(){if(state!=IntPtr.Zero)speex_echo_state_destroy(state);state=IntPtr.Zero;}
  }
