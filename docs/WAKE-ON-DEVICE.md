@@ -612,3 +612,9 @@ Vorher bei laufendem YouTube: EchoProbe-Dienst 74 % eines Kerns, davon **52 % Ke
 - **Wake-Word-App 1.3.2:** `WakeEngine` und `Net.Run` legen pro 80-ms-Block keine Arrays mehr an (flache Mel-/Merkmalsfenster, wiederverwendete Ein-/Ausgabepuffer, `float[]`-Überladungen der Kopierfunktionen). `wake_compare.py --xnnpack`: unverändert (Mel 4,8·10⁻⁷, Embedding 5,8·10⁻⁵, Score 2,0·10⁻⁹).
 
 Nachher (App 1.3.2 und neuer Dienst, YouTube läuft, zwei Messungen à 20 s): **EchoProbe 35 % (17 % Nutzer, 17 % Kernel; vorher 74 %)**, Wake-Word-App unverändert ~55 % (Nutzerzeit), `tzcapturesample` ~61 %. Die ~1100 Seitenfehler/s der App blieben: Sie stammen nicht aus den verwalteten Allokationen (am Rechner keine Fehler pro Block), sondern vermutlich aus Speicherdruck (Swap ~84 %, auch Major-Faults), und kosten wenig CPU. Die App-Last ist echte Rechenzeit des Embedding-Modells unter Konkurrenz (Last ~16 auf 4 Kernen); weniger ginge nur mit weniger Rechenaufwand (z. B. int8-Embedding, Genauigkeit zu prüfen). Eine Leserpause von 237 ms nach 56 s (GC/CPU) führte zu einem Referenz-Überlauf, den der Dienst selbst behob (`READER_RECOVERED`, `SERVICE_RESYNC`, neu ausgerichtet). Der Dienst löst etwa drei Gen0-GCs pro Sekunde aus; weniger Allokationen in der Audioschleife wären der nächste Schritt.
+
+### LED-Aufnahme ohne Vollbildkopie (31.10.)
+
+`PpiFrame.ReadRgb` liest LED-Bild (64×36), Leerbildprüfung und Varianz direkt aus den Treiberpuffern; die vollständigen Ebenen (≈780 KB) werden nur noch für HDR und Diagnose-Abzüge kopiert. Bitgleich mit `YuvPlanes.Rgb` (`HyperTizenRunner.dll rgb-test`). Neue Statusfelder `nativeMs`/`convertMs`.
+
+Am TV (YouTube läuft): Dauer je Bild p50 61 → 43 ms, Bildabstand p50 75 → 45 ms (statt ~13 jetzt ~20 Bilder/s), CPU der Aufnahme 61 % → 52 % eines Kerns, also je Bild etwa halb so viel CPU. Eigene Umrechnung nur noch ~2 ms; der Rest ist der Treiberaufruf `ppicapture` (26–55 ms). Weiterer Hebel: Bildrate begrenzen (`capture_fps`).
