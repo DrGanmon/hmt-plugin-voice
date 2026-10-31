@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -21,11 +22,44 @@ static class LivePlan {
   if(SpeakSeconds("120")!=120)throw new Exception("live speak seconds");foreach(var bad in new[]{"9","121","x"}){try{SpeakSeconds(bad);throw new InvalidOperationException();}catch(InvalidOperationException){throw new Exception("accepted "+bad);}catch(Exception){}}
   // Alignment queue: a reference that leads by 100 ms must be delayed by the same amount.
   var q=new SampleQueue();q.Add(new short[]{1,2,3,4},4);q.Drop(2);var o=new short[2];if(!q.Take(o)||o[0]!=3||o[1]!=4||q.Count!=0)throw new Exception("sample queue");
-  Console.WriteLine("PASS live cue boundaries: quiet 0-8s, speak 8-28s, quiet 28-32s; sample queue");
+  // Reader: data from both devices, then EAGAIN, then an overrun on the reference must be reported, not hidden.
+  int calls=0;var r=new AlsaReader((IntPtr)1,(IntPtr)2,Stopwatch.StartNew(),(dev,buf,frames)=>{calls++;if(calls<=2){buf[0]=7;return 480;}if(calls<=4)return -11;return dev==(IntPtr)2?-32:-11;});
+  r.Start();for(int i=0;i<100&&r.ErrorSource<0;i++)Thread.Sleep(10);r.Stop();
+  if(r.ErrorSource!=1||r.ErrorCode!=-32||r.Items.Count<2||!r.Items.TryDequeue(out var first)||first.frames!=480||first.data[0]!=7)throw new Exception("alsa reader");
+  Console.WriteLine("PASS live cue boundaries: quiet 0-8s, speak 8-28s, quiet 28-32s; sample queue; reader thread");
+ }
+}
+// Dedicated ALSA reader: only snd_pcm_readi into a bounded queue, so delays in processing (AEC, file writes,
+// overlay, network) can no longer overrun the devices. Reports its own pauses with GC counts: a pause here means
+// the whole process was not scheduled (GC or CPU), a pause only in processing means our own work.
+sealed class AlsaReader {
+ public readonly ConcurrentQueue<(int source,short[] data,int frames)> Items=new ConcurrentQueue<(int,short[],int)>();
+ public volatile int ErrorSource=-1;public int ErrorCode;public long ErrorAtMs;volatile bool stop;
+ readonly IntPtr[] devices;readonly Stopwatch clock;readonly Func<IntPtr,short[],int,int> read;Thread thread;
+ public AlsaReader(IntPtr mic,IntPtr reference,Stopwatch clock,Func<IntPtr,short[],int,int> read){devices=new[]{mic,reference};this.clock=clock;this.read=read;}
+ public void Start(){thread=new Thread(Run){IsBackground=true,Priority=ThreadPriority.Highest,Name="alsa-reader"};thread.Start();}
+ public void Stop(){stop=true;thread?.Join(1000);}
+ void Run(){
+  var buffer=new short[4800*2];long lastPass=clock.ElapsedMilliseconds;
+  while(!stop){
+   long now=clock.ElapsedMilliseconds;
+   if(now-lastPass>150)Console.WriteLine("READER_STALL ms="+(now-lastPass)+" at_ms="+now+" gc="+GC.CollectionCount(0)+"/"+GC.CollectionCount(1)+"/"+GC.CollectionCount(2));
+   lastPass=now;bool got=false;
+   for(int source=0;source<2&&!stop;source++)
+    for(int reads=0;reads<20;reads++){
+     int n=read(devices[source],buffer,4800);
+     if(n>0){var copy=new short[n*2];Array.Copy(buffer,copy,n*2);Items.Enqueue((source,copy,n));got=true;}
+     else if(n==-11||n==0)break;
+     else{ErrorCode=n;ErrorAtMs=clock.ElapsedMilliseconds;ErrorSource=source;return;}
+    }
+   // About 10 s of audio: if processing is that far behind, stop instead of growing without bound.
+   if(Items.Count>400){ErrorCode=-1000;ErrorAtMs=clock.ElapsedMilliseconds;ErrorSource=2;return;}
+   if(!got)Thread.Sleep(2);
+  }
  }
 }
 sealed class SampleQueue {
- short[] data=new short[16000*4];int head,count;
+ short[] data=new short[16000*12];int head,count;
  public int Count=>count;
  public void Add(short[] x,int n){if(count+n>data.Length)throw new Exception("live queue bound");for(int i=0;i<n;i++)data[(head+count+i)%data.Length]=x[i];count+=n;}
  public void Drop(int n){n=Math.Min(n,count);head=(head+n)%data.Length;count-=n;}
@@ -65,31 +99,29 @@ partial class EchoProbe {
    if(!handoff){try{assistant=HaAssistant.TryLoad();if(assistant!=null){var pc=Stopwatch.StartNew();assistant.Prepare();Console.WriteLine("ASSISTANT_PREPARED ms="+pc.ElapsedMilliseconds);}}catch(Exception e){Console.WriteLine("ASSISTANT_PREPARE_ERROR "+e.GetType().Name+" "+e.Message);assistant=null;GuidedOverlay.ShowState(AssistantIcon.State.Error);}}
    Console.WriteLine("ASSISTANT_CONFIGURED "+(assistant!=null));
    output=new FileStream(LivePlan.OutputPath,FileMode.Create,FileAccess.Write,FileShare.Read);Check(chmod(LivePlan.OutputPath,0x1a4),"chmod");
-   var chunk=new short[4800*2];var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new List<short>();var calibRef=new List<short>();
+   var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new List<short>();var calibRef=new List<short>();
    using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();
    var a=new short[160];var b=new short[160];var c=new short[160];var bytes=new byte[320];bool aligned=false;long written=0,lastFlush=0,totalMic=0,totalRef=0,trackStartMs=0;int phase=0;System.Threading.Tasks.Task<(int shift,double lag,double correlation)> alignTask=null;
    cue(0);Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");Console.WriteLine("LIVE_STARTED duration_s="+LivePlan.DurationMs/1000+" speak_s="+LivePlan.SpeakMs/1000);Console.Out.Flush();
    var clock=Stopwatch.StartNew();
+   var reader=new AlsaReader(mic,reference,clock,(dev,buf,frames)=>(int)snd_pcm_readi(dev,buf,(UIntPtr)frames).ToInt64());reader.Start();
+   try{
    long lastPass=0;bool stopEarly=false;
    while(clock.ElapsedMilliseconds<LivePlan.DurationMs&&!stopEarly){
     long passStart=clock.ElapsedMilliseconds;if(passStart-lastPass>250&&lastPass>0)Console.WriteLine("LOOP_STALL ms="+(passStart-lastPass)+" at_ms="+passStart);lastPass=passStart;
-    int next=LivePlan.Phase((int)clock.ElapsedMilliseconds);if(next!=phase&&next<3){cue(next);phase=next;Console.WriteLine("CUE "+phase+" elapsed_ms="+clock.ElapsedMilliseconds);}
+    // Non-blocking overlay change: waiting for the EFL main loop stalled processing by up to 1 s.
+    int next=LivePlan.Phase((int)clock.ElapsedMilliseconds);if(next!=phase&&next<3){GuidedOverlay.Post(next);phase=next;Console.WriteLine("CUE "+phase+" elapsed_ms="+clock.ElapsedMilliseconds);}
     bool received=false;
-    // Drain each device completely every pass (up to 100 ms per read): with processing in the loop, reading a
-    // fixed 20 ms of reference per pass let it fall behind until the buffer overran.
-    for(int source=0;source<2;source++)
-     for(int reads=0;reads<20;reads++){
-      int n=(int)snd_pcm_readi(source==0?mic:reference,chunk,(UIntPtr)4800).ToInt64();
-      if(n>0){
-       var mono=EchoDsp.Mono(chunk,n);received=true;
-       if(source==0){micQ.Add(mono,n);totalMic+=n;if(calibMic!=null)calibMic.AddRange(mono);}
-       else{var r16=resampler.Process(mono,n);refQ.Add(r16,r16.Length);totalRef+=r16.Length;if(calibRef!=null)calibRef.AddRange(r16);}
-      }
-      else if(n==-11||n==0)break;
-      // After a hit the request is already running: end the capture early but still deliver the answer.
-      else if(assistantTask!=null){Console.WriteLine("CAPTURE_STOPPED_EARLY source="+source+" code="+n+" at_ms="+clock.ElapsedMilliseconds);stopEarly=true;break;}
-      else throw new Exception("PCM discontinuity "+source+" "+n+" at_ms="+clock.ElapsedMilliseconds);
-     }
+    for(int items=0;items<40&&reader.Items.TryDequeue(out var item);items++){
+     int n=item.frames;var mono=EchoDsp.Mono(item.data,n);received=true;
+     if(item.source==0){micQ.Add(mono,n);totalMic+=n;if(calibMic!=null)calibMic.AddRange(mono);}
+     else{var r16=resampler.Process(mono,n);refQ.Add(r16,r16.Length);totalRef+=r16.Length;if(calibRef!=null)calibRef.AddRange(r16);}
+    }
+    if(reader.ErrorSource>=0&&reader.Items.IsEmpty){
+     // After a hit the request is already running: end the capture early but still deliver the answer.
+     if(assistantTask!=null){Console.WriteLine("CAPTURE_STOPPED_EARLY source="+reader.ErrorSource+" code="+reader.ErrorCode+" at_ms="+reader.ErrorAtMs);stopEarly=true;}
+     else throw new Exception("PCM discontinuity "+reader.ErrorSource+" "+reader.ErrorCode+" at_ms="+reader.ErrorAtMs);
+    }
     // After calibration, estimate the delay once on a background thread so the read loop never stalls
     // (a ~0.2 s pause overran the reference even with 1 s requested buffers). Apply it when ready, using
     // the totals received so far: both streams start at capture start, the queues hold the newest samples.
@@ -129,6 +161,7 @@ partial class EchoProbe {
     }
     if(!received)Thread.Sleep(1);
    }
+   }finally{reader.Stop();}
    cue(3);
    if(collecting){collecting=false;if(collected>=16000*7)upload=StartUpload(handRaw,handClean,collected);else Console.WriteLine("HANDOFF_SKIPPED collected_s="+(collected/16000.0).ToString("0.0",CultureInfo.InvariantCulture));}
    snd_pcm_close(mic);mic=IntPtr.Zero;snd_pcm_close(reference);reference=IntPtr.Zero;Check(setegid(original),"restore group");changed=false;

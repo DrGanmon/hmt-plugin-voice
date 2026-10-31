@@ -492,3 +492,16 @@ ASSISTANT_SPOKEN ms=20799 · LIVE_CLOSED group_restored=True · ECHO_EXIT=0
 ```
 
 Der Nutzer bekam die Antwort, sah die Farbwechsel des Symbols (blau → violett → grün) und bestätigte unveränderte YouTube-Wiedergabe. Erstmals vollständig gezeigt: Aktivierungswort auf dem TV → Symbol → Sprachfenster direkt an Home Assistant (ohne Rechner) → Agent → Sprachausgabe am TV mit abgesenkter laufender App. Der Zusatz „ma tsmukan“ stammt aus der Agentenantwort selbst. Gut 10 s vom Treffer bis zur fertigen Antwort (Sprechende, STT, Claude). Während der Wiedergabe stand die Aufnahmeschleife erneut knapp 1 s; die Absicherung beendete die Aufnahme geordnet, ohne die Antwort zu verlieren. Offen: Ursache der Stillstände (CPU-Last durch Overlay-Rendering, Audioausgabe, GC) messen und beseitigen, damit die Aufnahme dauerhaft laufen kann. Danach alles entfernt, kein Prozess aktiv.
+
+### Stillstände der Aufnahmeschleife: getrennter Lese-Thread (vorbereitet)
+
+Befund aus dem letzten Lauf: `LOOP_STALL ms=927 at_ms=28233` endete direkt vor `CUE 2 elapsed_ms=28241` – der Overlay-Wechsel `Cue` wartet bis zu 1 s auf die EFL-Hauptschleife. Grundproblem: Lesen, Resampling, AEC, Dateischreiben, Trefferabfrage und Overlay-Aufrufe liefen in einer Schleife; jede Verzögerung darin ließ die Geräte überlaufen.
+
+Änderung in `LiveStream.cs`:
+- `AlsaReader`: eigener Thread (Priorität „Highest“, unter Linux ohne Rechte ggf. wirkungslos), der nur `snd_pcm_readi` beider Geräte ausführt und die Rohdaten in eine Warteschlange legt (Abbruch bei mehr als ~10 s Rückstand). Er meldet eigene Pausen über 150 ms als `READER_STALL` mit GC-Zählern; damit lässt sich unterscheiden, ob der ganze Prozess pausierte (GC/CPU) oder nur die Verarbeitung (`LOOP_STALL`).
+- Die Verarbeitung liest nur noch aus der Warteschlange; Fehler des Lesers werden wie bisher behandelt (vor einem Treffer Abbruch, danach geordnetes Ende mit Antwort).
+- Overlay-Wechsel im Live-Modus über `GuidedOverlay.Post` ohne Warten.
+- Am Ende wird der Lese-Thread gestoppt und abgewartet, bevor die Geräte geschlossen werden.
+- Interne Warteschlangen fassen 12 s.
+
+Selbsttest: Leser mit nachgebildeter Lesefunktion (Daten, EAGAIN, Überlauf der Referenz wird gemeldet). Auf dem TV noch nicht ausgeführt.

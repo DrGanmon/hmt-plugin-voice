@@ -145,6 +145,8 @@ internal static class GuidedOverlay {
         bool green=state==1&&!Silent;
         evas_object_text_text_set(title,heading);evas_object_text_text_set(subtitle,detail);evas_object_color_set(box,green?0:15,green?105:55,green?45:95,245);
     }
+    // Non-blocking cue for the live loop; the guided test keeps the acknowledged Cue.
+    public static void Post(int state){Queue.Enqueue(()=>Set(state));ecore_main_loop_thread_safe_call_async(DispatchCallback,IntPtr.Zero);}
     private static void Cue(int state){
         var done=new ManualResetEventSlim(false);
         Queue.Enqueue(()=>{try{Set(state);}catch(Exception e){failure=e.GetType().Name;}finally{done.Set();}});
