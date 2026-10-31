@@ -432,3 +432,11 @@ Test-App 0.8.0 (`AnswerPlayback.cs`): Liegt die Auslösedatei `ht-wake-play.txt`
 Freigegeben bei laufendem YouTube: `PLAY_STARTED seconds=7.25`, `PLAY_DONE wall_ms=7623`, `PASS answer playback`; YouTube mit derselben PID, HyperTizen verbunden, alles entfernt. Hörbarkeit über die Soundbar und Verhalten von YouTube (weiterlaufend, gemischt) bestätigt der Nutzer separat.
 
 Stufe 2 (Absenkung) offen: Der eigene Ausgabestrom muss dafür einen anderen Stream-Typ bekommen (z. B. Sprachinformation über `sound_manager_create_stream_information` + `audio_out_set_sound_stream_info`), sonst würde das Ducking des Medien-Streams auch die eigene Antwort absenken. Die Enum-Werte und Privilegien (`volume.set`) vorher anhand der Tizen-6-Header prüfen.
+
+#### Stufe 2: Antwort mit Absenkung der laufenden App (31.10.2026)
+
+Nutzer bestätigte zu Stufe 1: Ansage über die Soundbar gehört, YouTube lief weiter. Für Stufe 2 Enum-Werte und Signaturen aus den Tizen-Quellen geprüft (`sound_manager.h`: `SOUND_STREAM_TYPE_MEDIA`=0, `…VOICE_INFORMATION`=5; TizenFX: Ducking `create(target, callback, user, out handle)`, `activate(handle, duration ≤ 3000 ms, ratio < 1.0)`, Privileg `http://tizen.org/privilege/volume.set`).
+
+Test-App 0.9.0: Paket mit genau dem Privileg `volume.set` (vom TV bei Stufe PUBLIC angenommen; das Build prüft, dass sonst keines enthalten ist). Bei Auslöseinhalt `duck`: eigener Ausgabestrom als Sprachinformation (kein Fokus), Medien-Streams mit 500 ms Übergang auf 30 % abgesenkt, 600 ms warten, Ansage, im `finally` Absenkung aufheben und 600 ms Übergang abwarten, alle Handles freigeben. `wake_install_test.py play --approved --duck`.
+
+Freigegeben bei laufendem YouTube: `DUCKING_ACTIVATE rc=0`, `PLAY_STARTED seconds=7.25`, `PLAY_DONE wall_ms=8222`, `DUCKING_DEACTIVATE rc=0`, `PASS answer playback`. Der Ducking-Status-Callback meldete sich nicht (vermutlich mangels eigener Ereignisschleife im Testprogramm). YouTube mit derselben PID, HyperTizen verbunden, alles entfernt. Hörbare Absenkung und Rückkehr bestätigt der Nutzer separat. System- und Soundbar-Lautstärke wurden nicht verändert.

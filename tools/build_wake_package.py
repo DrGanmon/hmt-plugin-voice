@@ -43,7 +43,8 @@ def build(variant,distributor,runtime='plain'):
  with zipfile.ZipFile(target) as z:
   assert z.testzip() is None
   manifest=ET.fromstring(z.read('tizen-manifest.xml'));assert manifest.attrib['package']==v['package']
-  assert not manifest.findall('.//{http://tizen.org/ns/packages}privilege')
+  # Only the model package may request volume.set (answer ducking test); nothing else.
+  privileges=[e.text for e in manifest.findall('.//{http://tizen.org/ns/packages}privilege')];assert privileges==(['http://tizen.org/privilege/volume.set'] if variant=='model' else []),privileges
   names=z.namelist();assert (variant=='model')==any(n.startswith('lib/') for n in names)
   for item,cert,pw in [('author-signature.xml','author','author_password_file'),('signature1.xml',key,key+'_password_file')]:
    tree=ET.fromstring(z.read(item));certs=[base64.b64decode(e.text) for e in tree.findall('.//ds:X509Certificate',NS)];assert public_certificate(cfg[cert],cfg[pw]) in certs
@@ -66,7 +67,7 @@ def build(variant,distributor,runtime='plain'):
    verifier=ROOT/'.local/build/package-verify'
    run([dotnet(),'build',ROOT/'src/diagnostics/package-verify/PackageVerify.csproj','-c','Release','-o',verifier,'--disable-build-servers','-p:RestoreConfigFile='+str(ROOT/'config/NuGet.offline.config')],env,'build-package-verify.log')
    run([dotnet(),verifier/'PackageVerify.dll',temp],env,'verify-wake-package-'+name+'.log')
- return {'file':target.name,'bytes':target.stat().st_size,'sha256':hashlib.sha256(target.read_bytes()).hexdigest(),'variant':variant,'distributor':distributor,'package':v['package'],'app':v['package']+'.Probe','native_library':variant=='model','runtime':runtime if variant=='model' else None,'privileges':[]}
+ return {'file':target.name,'bytes':target.stat().st_size,'sha256':hashlib.sha256(target.read_bytes()).hexdigest(),'variant':variant,'distributor':distributor,'package':v['package'],'app':v['package']+'.Probe','native_library':variant=='model','runtime':runtime if variant=='model' else None,'privileges':['http://tizen.org/privilege/volume.set'] if variant=='model' else []}
 def main():
  os.umask(0o077);parser=argparse.ArgumentParser()
  parser.add_argument('--runtime',choices=['plain','xnnpack'],default='plain');parser.add_argument('--variant',choices=sorted(VARIANTS)+['all'],default='all');parser.add_argument('--distributor',choices=['ui','helper','all'],default='all')

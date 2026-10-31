@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns="http://tizen.org/ns/packages" api-version="6.0" package="org.example.htwake" version="0.8.0">
+<manifest xmlns="http://tizen.org/ns/packages" api-version="6.0" package="org.example.htwake" version="0.9.0">
   <profile name="tv-samsung"/>
   <ui-application appid="org.example.htwake.Probe" exec="WakeNativeProbe.dll" type="dotnet" multiple="false" taskmanage="false" nodisplay="true" launch_mode="single">
     <label>HyperTizen Native Model Test</label>
     <metadata key="http://tizen.org/metadata/prefer_dotnet_aot" value="false"/>
   </ui-application>
+  <privileges>
+    <privilege>http://tizen.org/privilege/volume.set</privilege>
+  </privileges>
 </manifest>
