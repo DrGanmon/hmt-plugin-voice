@@ -474,3 +474,21 @@ Korrektur: `HaAssistant.Prepare()` vor dem Start der Geräte – Namensauflösun
 Freigegeben bei laufendem YouTube, Pipeline „Zuhause“. `HA_RESOLVE fallback 192.168.69.182` (der dotnet-Prozess löst den Namen nicht auf, die Shell-Auflösung griff), `ASSISTANT_PREPARED ms=207`, Treffer 0,90, danach `run-start`, `stt-start`, `stt-vad-start`, `stt-vad-end`, `stt-end`, `intent-start`, 12× `intent-progress` (gestreamte Agentenantwort), `intent-end`, `run-end` – die Anfrage lief also vollständig durch. Genau beim Sprechende (`stt-vad-end`, Wechsel auf „Denken“) stand die Leseschleife 994 ms (`LOOP_STALL`), das Mikrofon lief über, EchoProbe brach ab, bevor die Antwort abgespielt werden konnte. Der Nutzer stellte die Frage, bekam aber keine Antwort.
 
 Wahrscheinliche Ursache: Das Overlay ist ein 1920×1080-Fenster mit Software-Rendering über Wayland-SHM; das Symbol wurde 30-mal je Sekunde neu gezeichnet. Zusammen mit YouTube, Aufnahme, AEC und Erkennung reicht die CPU dann nicht. Korrektur: Symbol 10 Bilder/s; ein Geräteüberlauf nach dem Treffer beendet die Aufnahme geordnet (`CAPTURE_STOPPED_EARLY`), die Anfrage läuft weiter und die Antwort wird trotzdem abgespielt. Nicht automatisch wiederholt.
+
+#### Dritter Live-Test mit Home Assistant: vollständige Kette mit gesprochener Antwort
+
+Freigegeben bei laufendem YouTube, Pipeline „Zuhause“. Ablauf am TV:
+
+```
+HA_RESOLVE fallback 192.168.69.182 · ASSISTANT_PREPARED ms=235
+OVERLAY_HIT score=0.96 → ASSISTANT_LISTENING
+HA_EVENT run-start · stt-start · stt-vad-start · stt-vad-end · stt-end · intent-end · run-end
+ASSISTANT_RESULT ms=10676    STT „Wie spät ist das?“
+                             Antwort „Es ist gerade 21:14 Uhr am Samstag, dem 31. Oktober 2026, ma tsmukan.“
+DUCKING_ACTIVATE rc=0 · DUCKING_STATE ducked=True · PLAY_STARTED seconds=8.44
+LOOP_STALL ms=927 at_ms=28233 · CAPTURE_STOPPED_EARLY (beide Geräte, -32)
+PLAY_DONE wall_ms=9482 · DUCKING_DEACTIVATE rc=0 · DUCKING_STATE ducked=False
+ASSISTANT_SPOKEN ms=20799 · LIVE_CLOSED group_restored=True · ECHO_EXIT=0
+```
+
+Der Nutzer bekam die Antwort. Erstmals vollständig gezeigt: Aktivierungswort auf dem TV → Symbol → Sprachfenster direkt an Home Assistant (ohne Rechner) → Agent → Sprachausgabe am TV mit abgesenkter laufender App. Der Zusatz „ma tsmukan“ stammt aus der Agentenantwort selbst. Gut 10 s vom Treffer bis zur fertigen Antwort (Sprechende, STT, Claude). Während der Wiedergabe stand die Aufnahmeschleife erneut knapp 1 s; die Absicherung beendete die Aufnahme geordnet, ohne die Antwort zu verlieren. Offen: Ursache der Stillstände (CPU-Last durch Overlay-Rendering, Audioausgabe, GC) messen und beseitigen, damit die Aufnahme dauerhaft laufen kann. Danach alles entfernt, kein Prozess aktiv.
