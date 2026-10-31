@@ -390,6 +390,25 @@ Am TV (31.10., Test-App 0.6.0, freigegeben bei laufendem YouTube): Nutzer sprach
 
 Test-App 0.7.0, freigegeben bei laufendem YouTube, `live --prompt NICHTS --seconds 120`, Nutzer sprach nicht. Ergebnis: 123,8 s live verarbeitet (1548 Blöcke), **0 Treffer**, höchster Score 0,0012; Spur begann bei 8,15 s (Rückstand verworfen), höchstens 0,16 s hinter Echtzeit, 22 ms je Block (p95 31 ms). Einmessung 99 ms. Danach alle Dateien entfernt, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID. Zusammen mit den übrigen Läufen etwa 3 Minuten TV-Ton ohne Fehlalarm – für eine belastbare Rate (z. B. pro Stunde) noch zu kurz.
 
-### Übergabe an Home Assistant nach einem Treffer (vorbereitet, nicht ausgeführt)
+### Übergabe an Home Assistant nach einem Treffer
 
 Nur wenn `HT_ASSIST_URL` gesetzt ist (`wake_install_test.py live --assist`, Empfänger `tools/assist_test.py receive` muss laufen): Nach dem **ersten** Treffer puffert EchoProbe die nächsten 8 s (roh und AEC, nur RAM), das Overlay zeigt „ERKANNT – JETZT FRAGE STELLEN“, danach geht genau eine Übertragung auf einem Hintergrund-Thread an den einmaligen LAN-Empfänger (nur TV-IP, zufälliger Pfad, 7–9 s). Der Empfänger führt die lokale HA-Pipeline nur von STT bis STT aus (faster-whisper, keine Intents, keine Befehle, keine Sprachausgabe). Ohne URL bleibt alles auf dem TV. Die URL wird mit einem eigenen kurzen Befehl in eine 0600-Datei in `sdk_tools` geschrieben (Argumentlimit) und beim Aufräumen gelöscht. Puffer werden nach dem Senden gelöscht. Lokal gebaut, Selbsttest bestanden; benötigt eine eigene Freigabe für die Audioübertragung.
+
+#### Erster Übergabetest (31.10.2026)
+
+Freigegeben mit konkreten Daten (8 s nach dem ersten Treffer, roh und AEC), Ziel (einmaliger Empfänger auf dem Rechner, dann HA-Pipeline „Vollständiger lokaler Assistent“) und Zweck (nur STT). Ablauf am TV bei laufendem YouTube:
+
+```
+LIVE_ALIGNED track_start_ms=8152 lag_ms=88.5
+HANDOFF_COLLECTING seconds=8
+OVERLAY_HIT audio_s=3.76 score=0.76 at_ms=12096
+HANDOFF_UPLOAD seconds=8.0
+ASSIST_UPLOAD_ACCEPTED
+OVERLAY_HIT audio_s=18.24 score=0.89 at_ms=26509
+LIVE_CLOSED group_restored=True written_s=23.85
+LIVE_SUMMARY hits=2 max_score=0.9728 max_behind_s=0.17 p50_ms=21.2
+```
+
+Erkannter Text (faster-whisper de, nur STT, keine Intents/Befehle/TTS): AEC-Spur **„Wie spät ist das?“** (gesprochen war sinngemäß „Wie spät ist es?“); Rohspur „Ich bin das das. Ja, für ein Haus ist das nicht zu schlecht. …“ – überwiegend TV-Ton. Ohne Echo-Unterdrückung wäre die Frage nicht verwertbar. Der zweite Treffer wurde nur angezeigt (eine Übergabe je Lauf). Danach alle Dateien inklusive URL-Datei entfernt, Empfänger geschlossen, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID. Transkript privat unter `.private/backups/assist-recognition.json`.
+
+Damit ist die gewünschte Reihenfolge erstmals vollständig gezeigt: Wake Word auf dem TV → Trefferanzeige → begrenztes Sprachfenster → Home-Assistant-Spracherkennung. Noch offen für den echten Betrieb: direkter TV→HA-Weg ohne Testempfänger (Token-Handhabung), Ausführung von Befehlen und Antwort (bewusste Entscheidung des Nutzers, lokaler Agent oder Claude), Dauerbetrieb und Autostart.
