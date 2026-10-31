@@ -96,7 +96,10 @@ partial class Program {
   if(args.Length==3&&args[0]=="--benchmark"){try{Benchmark(args[1],int.Parse(args[2]));return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
   if(args.Length==2&&args[0]=="--mic"){try{ScoreMicrophone(args[1],"file");return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
   if(args.Length==3&&args[0]=="--chain"){try{Chain(args[1],args[2]);return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
-  if(args.Length!=1||args[0]!="--synthetic")return 2;
+  // --installed: load runtime, models and test signal from the installed test package while running in the
+  // SDK context, to check whether one process could hold both the microphone and the wake word chain.
+  if(args.Length==1&&args[0]=="--installed"){const string root="/opt/usr/apps/org.example.htwake";NativePath=root+"/lib/libtensorflowlite_c.so";ModelDirectory=root+"/res/models";SignalPath=root+"/res/test/signal.pcm";Console.WriteLine("INSTALLED_PATHS "+root);}
+  else if(args.Length!=1||args[0]!="--synthetic")return 2;
 #endif
   new Thread(()=>{Thread.Sleep(90000);Environment.Exit(124);}){IsBackground=true}.Start();
   try{LoadCheck();Console.WriteLine("TFLITE "+Marshal.PtrToStringAnsi(TfLiteVersion()));Probe("melspectrogram.tflite",true);Probe("embedding_model.tflite",false);Probe("ok_nabu_v0.1.tflite",false);Console.WriteLine("PASS synthetic native runtime; no audio devices opened");

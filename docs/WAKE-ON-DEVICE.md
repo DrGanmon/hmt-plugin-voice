@@ -310,3 +310,23 @@ Alle Läufe bei laufendem YouTube, je ein freigegebener geführter Test, Auswert
 Beobachtungen: In allen Läufen keine Scores ≥ 0,05 außerhalb der eigentlichen Äußerung. Bei zweimal Gesagtem ergab sich jeweils nur ein zusammenhängender Trefferbereich (ca. 0,5–1 s); ob die zweite Äußerung nicht erkannt wurde oder mit der ersten verschmolz, lässt sich aus den Scores allein nicht trennen. Ohne Echo-Unterdrückung wäre keiner der Versuche erkannt worden. HyperTizen (PID 23992) blieb verbunden, YouTube mit derselben PID; nach jedem Lauf keine Testdateien und kein Testprozess mehr auf dem TV.
 
 Grenzen: eine Person, ein Raum, YouTube-Inhalte, 4 Läufe mit zusammen etwa 50 s reinem TV-Ton. Für eine belastbare Fehlalarmrate sind deutlich längere Laufzeiten nötig (Streaming-Betrieb).
+
+### Laden der installierten Laufzeit im SDK-Kontext (31.10.2026)
+
+Frage: Kann ein Prozess im SDK-Kontext (der das Mikrofon öffnen darf) auch die TFLite-Laufzeit laden, sodass Aufnahme, AEC und Erkennung live in einem Prozess laufen? Freigegebener kopfloser Lauf (`WakeNativeProbe.dll --installed`, ohne Fenster und Mikrofon) mit Laufzeit, Modellen und Signal aus `/opt/usr/apps/org.example.htwake`:
+
+```
+IDENTITY User
+DLOPEN libspeexdsp.so.1 loaded=True
+DLOPEN libtensorflowlite_c.so loaded=False … failed to map segment from shared object
+```
+
+Der dotnet-Prozess läuft im SDK-Kontext mit dem SMACK-Label `User` (die Shell selbst: `System`). Er kann die Paketdateien lesen, aber die eigene Bibliothek (Label `User::Pkg::org.example.htwake::RO`) nicht ausführbar einblenden. Das erklärt vermutlich auch die früheren Ladefehler aus `sdk_tools`. Die genaue Regel (SMACK-Zugriff oder Mount-Option) ist nicht bestimmt; keine Sicherheitsregeln wurden verändert. Dateien entfernt, kein Prozess aktiv, HyperTizen verbunden.
+
+Folgerung für den Live-Betrieb: Mikrofon (SDK-Kontext, `soundpath`) und Erkennung (App-Kontext) liegen in getrennten Prozessen. Nachgewiesen ist bereits, dass die App Dateien lesen kann, die EchoProbe im SDK-Kontext in `sdk_tools` schreibt. Vorgesehene Architektur:
+
+1. Aufnahmeprozess (SDK-Kontext, aus EchoProbe): Mikrofon und Referenz blockweise, Speex-AEC je 10 ms, schreibt nur die AEC-Spur fortlaufend in einen begrenzten Ringpuffer bzw. eine FIFO in `sdk_tools`; Overlay mit Status/Trefferanzeige.
+2. Erkennungsprozess (Test-App): liest die Spur, `WakeEngine` je 80 ms, meldet Treffer/Score über eine kleine Statusdatei zurück.
+3. Beide mit Watchdog und harter Laufzeitgrenze; Audio bleibt im RAM bzw. im Ringpuffer auf dem TV und wird am Ende gelöscht.
+
+Alternative (ungeprüft): Mikrofon direkt in der App über die Tizen-Audio-API mit dem öffentlichen Privileg `recorder`; offen, ob der TV dort das Fernfeldmikrofon liefert und wie die digitale Tonreferenz erreichbar wäre.
