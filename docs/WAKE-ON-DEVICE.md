@@ -337,3 +337,9 @@ Alternative (ungeprüft): Mikrofon direkt in der App über die Tizen-Audio-API m
 - Test-App 0.5.0: Existiert die Live-Datei beim Start, liest die App sie mit, während sie wächst (`Follow`), bewertet je 80 ms und meldet `LIVE_HIT` (höchstens einer pro Sekunde, mit Rückstand zur Echtzeit) sowie `LIVE_SUMMARY`. Ende, wenn die Datei 3 s nicht wächst, spätestens nach 60 s.
 - Lokal geprüft: Der Piper-Satz „Okay Nabu, wie spät ist es?“ in Echtzeit in eine wachsende Datei geschrieben → `LIVE_HIT` bei 2,00 s Audiozeit, Rückstand ≈ 0 s, 3,8 ms je Block. Auf dem TV noch nicht ausgeführt.
 - `tools/wake_install_test.py live --approved --prompt "Okay Nabu"` startet beides nach Ende der `sdk-exec`-Sitzung; `mic-log`, `launch-result`, `mic-cleanup` (löscht auch die Live-Datei) wie gehabt.
+
+#### Erster Live-Lauf auf dem TV (abgebrochen)
+
+Freigegeben bei laufendem YouTube, Test-App 0.5.0 installiert (`Update|SUCCESS`). Der erste Startversuch tat nichts: Ein einzelner `sdk-exec`-Befehl mit 434 Zeichen überschritt das Argumentlimit der Firmware (`NO_CAPTURED_OUTPUT`, kein Prozess, keine Aufnahme); `live` startet EchoProbe und App deshalb mit zwei kurzen Befehlen. Der zweite Versuch: Overlay und Einmessung liefen (`LIVE_ALIGNED lag_ms=155`), unmittelbar danach brach EchoProbe mit `PCM discontinuity 1 -32` ab – Überlauf der Referenz, weil die einmalige Verzögerungsschätzung die Leseschleife länger blockierte als der 100-ms-ALSA-Puffer reicht. Geräte und Gruppe wurden zurückgesetzt; die App folgte nur 2,9 s Audio (keine Treffer, 18 ms je Block parallel zur Aufnahme). Alle temporären Dateien entfernt, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID.
+
+Korrektur: Im Live-Modus 1-s-ALSA-Puffer für Mikrofon und Referenz (`OpenDevices(..., latencyUs)`); der geführte Test bleibt bei 100 ms. Nicht automatisch wiederholt.

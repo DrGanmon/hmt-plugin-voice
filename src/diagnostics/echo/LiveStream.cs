@@ -29,7 +29,8 @@ partial class EchoProbe {
  static int Live(Action<int> cue){
   uint original=getegid();bool changed=false;IntPtr mic=IntPtr.Zero,reference=IntPtr.Zero;FileStream output=null;
   try{
-   OpenDevices(ref mic,ref reference,ref changed);
+   // 1 s ALSA buffers: the one-time delay estimate after calibration must not overrun the reference (EPIPE).
+   OpenDevices(ref mic,ref reference,ref changed,1000000);
    output=new FileStream(LivePlan.OutputPath,FileMode.Create,FileAccess.Write,FileShare.Read);Check(chmod(LivePlan.OutputPath,0x1a4),"chmod");
    var chunk=new short[960*2];var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new List<short>();var calibRef=new List<short>();
    using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();

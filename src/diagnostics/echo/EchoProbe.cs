@@ -30,13 +30,13 @@ partial class EchoProbe {
   return guided?GuidedOverlay.Run(cue=>Capture(true,cue)):Capture(false,null);
  }
  // Temporary soundpath group for this process only (file capability CAP_SETGID); caller restores the group.
- static void OpenDevices(ref IntPtr mic,ref IntPtr reference,ref bool changed){
+ static void OpenDevices(ref IntPtr mic,ref IntPtr reference,ref bool changed,uint latencyUs=100000){
   ulong caps=0;foreach(var line in File.ReadLines("/proc/self/status"))if(line.StartsWith("CapEff:"))caps=ulong.Parse(line.Substring(7).Trim(),NumberStyles.HexNumber);
   if((caps&(1UL<<6))==0)throw new Exception("CAP_SETGID unavailable");
   uint group=0;foreach(var line in File.ReadLines("/etc/group")){var p=line.Split(':');if(p[0]=="soundpath")group=uint.Parse(p[2]);}if(group==0)throw new Exception("soundpath unavailable");
   Check(setegid(group),"setegid");changed=true;
-  Check(snd_pcm_open(out mic,"hw:2,6",1,1),"open microphone");Check(snd_pcm_set_params(mic,2,3,2,16000,0,100000),"microphone params");
-  Check(snd_pcm_open(out reference,"hw:0,5",1,1),"open reference");Check(snd_pcm_set_params(reference,2,3,2,48000,0,100000),"reference params");
+  Check(snd_pcm_open(out mic,"hw:2,6",1,1),"open microphone");Check(snd_pcm_set_params(mic,2,3,2,16000,0,latencyUs),"microphone params");
+  Check(snd_pcm_open(out reference,"hw:0,5",1,1),"open reference");Check(snd_pcm_set_params(reference,2,3,2,48000,0,latencyUs),"reference params");
  }
  static int Capture(bool guided,Action<int> cue){
   uint original=getegid();bool changed=false;IntPtr mic=IntPtr.Zero,reference=IntPtr.Zero;
