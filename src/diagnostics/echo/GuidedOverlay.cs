@@ -8,6 +8,7 @@ internal static class GuidedOverlay {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int EcoreTaskCallback(IntPtr data);
     private static readonly EcoreTaskCallback QuitCallback = QuitMainLoop;
+    private static readonly EcoreTaskCallback RestoreCallback = RestoreState;
     [DllImport("libelementary.so.1", CallingConvention = CallingConvention.Cdecl)]
     private static extern int elm_init(int argc, IntPtr argv);
 
@@ -114,7 +115,20 @@ internal static class GuidedOverlay {
         return p;
     }
     static bool Silent=>Prompt=="NICHTS";
+    // Wake word hit banner: shown for 1.5 s without blocking the capture thread, then the current cue returns.
+    static int current=-1,hitSerial;
+    public static void ShowHit(string score){
+        Queue.Enqueue(()=>{
+            hitSerial++;
+            evas_object_text_text_set(title,"ERKANNT: \u00bb"+(Prompt!=null&&!Silent?Prompt:"Okay Nabu")+"\u00ab");
+            evas_object_text_text_set(subtitle,"Wake Word auf dem TV erkannt (Score "+score+")");
+            evas_object_color_set(box,0,70,160,245);ecore_timer_add(1.5,RestoreCallback,(IntPtr)hitSerial);
+        });
+        ecore_main_loop_thread_safe_call_async(DispatchCallback,IntPtr.Zero);
+    }
+    private static int RestoreState(IntPtr serial){if((int)serial==hitSerial&&current>=0&&current<3)Set(current);return 0;}
     private static void Set(int state){
+        current=state;
         string heading=state==-1?"TEST WIRD VORBEREITET":state==0?"BITTE STILL BLEIBEN":state==1?(Silent?"NICHTS SAGEN":"JETZT SPRECHEN"):state==2?"JETZT WIEDER STILL SEIN":state==3?"TEST BEENDET":"TEST ABGEBROCHEN";
         string next=Prompt==null?"":Silent?" Gleich: nichts sagen.":" Gleich sagen: \u00bb"+Prompt+"\u00ab";
         string detail=state==-1?"Bitte noch nicht sprechen."+next:state==0?"8 Sekunden: Fernsehton wird gemessen."+next:state==1?(Silent?"8 Sekunden: Diesmal bitte nichts sagen.":Prompt!=null?"Sage: \u00bb"+Prompt+"\u00ab":"8 Sekunden: Sprich normal einen Satz."):state==2?"4 Sekunden: Bitte nicht mehr sprechen.":state==3?"Nicht weiter sprechen. Danke!":"Bitte nicht weiter sprechen.";

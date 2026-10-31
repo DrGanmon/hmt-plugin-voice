@@ -91,7 +91,7 @@ def restore(approved):
  sdk(d,'restore','/usr/bin/dotnet '+REMOTE+'SdbInstall.dll --launch '+FOREGROUND+' </dev/null 2>&1 | tail -c 2000; printf RESTORE_DONE')
  sdk(d,'restore-cleanup','rm -f '+' '.join(shlex.quote(REMOTE+n) for n in TOOL)+'; printf CLEANUP_DONE')
 ECHO=['EchoProbe.dll','EchoProbe.runtimeconfig.json','EchoProbe.deps.json'];ECHO_LOG=REMOTE+'ht-wake-echo.log'
-MIC_FILES=[REMOTE+'ht-wake-mic-raw.pcm',REMOTE+'ht-wake-mic-aec.pcm',REMOTE+'ht-wake-live.pcm']
+MIC_FILES=[REMOTE+'ht-wake-mic-raw.pcm',REMOTE+'ht-wake-mic-aec.pcm',REMOTE+'ht-wake-live.pcm',REMOTE+'ht-wake-live-hits.txt']
 def mic_stage():
  out=ROOT/'.local/build/echo'
  run([dotnet(),'build',ROOT/'src/diagnostics/echo/EchoProbe.csproj','-c','Release','-o',out,'--no-incremental','--disable-build-servers','-p:RestoreConfigFile='+str(ROOT/'config/NuGet.offline.config')],environment(),'build-echo.log')

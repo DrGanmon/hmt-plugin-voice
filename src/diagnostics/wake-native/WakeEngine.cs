@@ -128,7 +128,11 @@ partial class Program {
    idle.Restart();if(audioClock==null)audioClock=Stopwatch.StartNew();filled+=n;if(filled<bytes.Length)continue;filled=0;
    Buffer.BlockCopy(bytes,0,chunk,0,bytes.Length);var timer=Stopwatch.StartNew();float score=engine.Process(chunk);times.Add(timer.Elapsed.TotalMilliseconds);
    double audioS=engine.Chunks*0.08;double lag=audioClock.Elapsed.TotalSeconds-audioS;maxLag=Math.Max(maxLag,lag);max=Math.Max(max,score);
-   if(score>=0.7f&&audioS-lastHit>1.0){hits++;lastHit=audioS;Console.WriteLine("LIVE_HIT audio_s="+audioS.ToString("0.00",ci)+" score="+score.ToString("0.000",ci)+" behind_s="+lag.ToString("0.00",ci));}
+   if(score>=0.7f&&audioS-lastHit>1.0){
+    hits++;lastHit=audioS;Console.WriteLine("LIVE_HIT audio_s="+audioS.ToString("0.00",ci)+" score="+score.ToString("0.000",ci)+" behind_s="+lag.ToString("0.00",ci));
+    // Hit line for the overlay in EchoProbe (other process); only time and score, no audio.
+    try{File.AppendAllText(Path.Combine(Path.GetDirectoryName(path),"ht-wake-live-hits.txt"),audioS.ToString("0.00",ci)+" "+score.ToString("0.00",ci)+"\n");}catch(Exception e){Console.WriteLine("HITFILE_ERROR "+e.GetType().Name);}
+   }
   }
   times.Sort();
   Console.WriteLine("LIVE_SUMMARY chunks="+engine.Chunks+" audio_s="+(engine.Chunks*0.08).ToString("0.00",ci)+" hits="+hits+" max_score="+max.ToString("0.0000",ci)+" max_behind_s="+maxLag.ToString("0.00",ci)

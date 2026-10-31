@@ -10,6 +10,8 @@ using System.Threading;
 static class LivePlan {
  public const int CalibrationMs=8000,SpeakMs=20000,DurationMs=32000;
  public const string OutputPath="/home/owner/share/tmp/sdk_tools/ht-wake-live.pcm";
+ // Written by the wake word app (one line "<audio_s> <score>" per hit); polled here to show the overlay banner.
+ public const string HitsPath="/home/owner/share/tmp/sdk_tools/ht-wake-live-hits.txt";
  public static int Phase(int elapsedMs)=>elapsedMs<CalibrationMs?0:elapsedMs<CalibrationMs+SpeakMs?1:elapsedMs<DurationMs?2:3;
  public static void SelfTest(){
   if(Phase(0)!=0||Phase(7999)!=0||Phase(8000)!=1||Phase(27999)!=1||Phase(28000)!=2||Phase(31999)!=2||Phase(32000)!=3)throw new Exception("live cue boundaries");
@@ -31,6 +33,7 @@ partial class EchoProbe {
   try{
    // 1 s ALSA buffers: the one-time delay estimate after calibration must not overrun the reference (EPIPE).
    OpenDevices(ref mic,ref reference,ref changed,1000000);
+   if(File.Exists(LivePlan.HitsPath))File.Delete(LivePlan.HitsPath);int shownHits=0;long lastHitPoll=0;
    output=new FileStream(LivePlan.OutputPath,FileMode.Create,FileAccess.Write,FileShare.Read);Check(chmod(LivePlan.OutputPath,0x1a4),"chmod");
    var chunk=new short[4800*2];var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new List<short>();var calibRef=new List<short>();
    using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();
@@ -70,6 +73,18 @@ partial class EchoProbe {
     if(aligned)while(micQ.Count>=160&&refQ.Count>=160){micQ.Take(a);refQ.Take(b);echo.Run(a,b,c);Buffer.BlockCopy(c,0,bytes,0,320);output.Write(bytes,0,320);written+=160;}
     if(aligned&&clock.ElapsedMilliseconds-lastFlush>=80){output.Flush();lastFlush=clock.ElapsedMilliseconds;}
     if(!aligned){if(micQ.Count>16000*3)micQ.Drop(micQ.Count-16000*3);if(refQ.Count>16000*3)refQ.Drop(refQ.Count-16000*3);}
+    if(clock.ElapsedMilliseconds-lastHitPoll>=100){
+     lastHitPoll=clock.ElapsedMilliseconds;
+     try{
+      if(File.Exists(LivePlan.HitsPath)){
+       var lines=File.ReadAllLines(LivePlan.HitsPath);
+       for(;shownHits<lines.Length&&shownHits<50;shownHits++){
+        var parts=lines[shownHits].Split(' ');if(parts.Length!=2)continue;
+        GuidedOverlay.ShowHit(parts[1]);Console.WriteLine("OVERLAY_HIT audio_s="+parts[0]+" score="+parts[1]+" at_ms="+clock.ElapsedMilliseconds);
+       }
+      }
+     }catch(Exception e){Console.WriteLine("HITFILE_ERROR "+e.GetType().Name);lastHitPoll=long.MaxValue/2;}
+    }
     if(!received)Thread.Sleep(1);
    }
    cue(3);
