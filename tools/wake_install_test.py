@@ -12,7 +12,7 @@ mic-stage / mic-capture --approved / mic-log / mic-cleanup: guided EchoProbe run
  aligned raw and echo-cancelled microphone tracks only as temporary files on the TV; `launch` then scores them
  inside the test app and only scores leave the TV. mic-cleanup deletes the tracks and the staged EchoProbe.
 Never kills, uninstalls or replaces other packages."""
-import argparse,json,time,hashlib,shlex,os,sys
+import argparse,json,time,hashlib,shlex,os,sys,re
 from common import ROOT,dotnet,environment,run
 from tv import api,upload
 REMOTE='/home/owner/share/tmp/sdk_tools/'
@@ -101,19 +101,21 @@ def mic_stage():
   r=upload(path);expected=hashlib.sha256(path.read_bytes()).hexdigest()
   if r.get('sha256')!=expected or r.get('bytes')!=path.stat().st_size:raise RuntimeError('Upload nicht bestätigt: '+path.name)
   save(d,'upload-'+path.name,r);print('STAGED',path.name,r['bytes'])
-def mic_capture(approved):
+def mic_capture(approved,prompt=None):
  if not approved:raise SystemExit('Mikrofontest nur mit --approved nach ausdrücklicher Freigabe')
- d=backup();save(d,'mic-consent',{'guided_capture_approved':True,'audio_leaves_tv':False})
+ # Phrase shown in the overlay; validated again by GuidedOverlay on the TV.
+ if prompt is not None and not re.fullmatch(r'[A-Za-z0-9ÄÖÜäöüß ,.?!-]{1,48}',prompt):raise SystemExit('Sprechtext nicht erlaubt')
+ d=backup();save(d,'mic-consent',{'guided_capture_approved':True,'audio_leaves_tv':False,'prompt':prompt})
  capture(d,'before-mic');running(d,'running-before-mic')
- sdk(d,'mic-launch','(HT_WAKE_PCM_DIR=/home/owner/share/tmp/sdk_tools /usr/bin/dotnet '+REMOTE+'EchoProbe.dll --guided; printf "ECHO_EXIT=%s\\n" "$?") </dev/null >'+ECHO_LOG+' 2>&1 & printf "ECHO_PID=%s\\n" "$!"')
+ sdk(d,'mic-launch','(HT_WAKE_PCM_DIR=/home/owner/share/tmp/sdk_tools '+('HT_SPEAK_PROMPT='+shlex.quote(prompt)+' ' if prompt else '')+'/usr/bin/dotnet '+REMOTE+'EchoProbe.dll --guided; printf "ECHO_EXIT=%s\\n" "$?") </dev/null >'+ECHO_LOG+' 2>&1 & printf "ECHO_PID=%s\\n" "$!"')
 def mic_log():
  d=backup();sdk(d,'mic-log','cat '+ECHO_LOG+' 2>&1 | grep -v -i "warn" | tail -c 5000; ls -la '+' '.join(MIC_FILES)+' 2>&1')
 def mic_cleanup():
  d=backup();names=' '.join(MIC_FILES+[REMOTE+n for n in ECHO]+[ECHO_LOG])
  sdk(d,'mic-cleanup','rm -f '+names+'; ls '+names+' 2>&1 | grep -c "No such file"; printf CLEANUP_DONE')
 def main():
- os.umask(0o077);p=argparse.ArgumentParser();p.add_argument('step',choices=['stage','install','result','cleanup','launch','launch-result','restore','mic-stage','mic-capture','mic-log','mic-cleanup']);p.add_argument('file',nargs='?',choices=sorted(packages()));p.add_argument('--approved',action='store_true')
+ os.umask(0o077);p=argparse.ArgumentParser();p.add_argument('step',choices=['stage','install','result','cleanup','launch','launch-result','restore','mic-stage','mic-capture','mic-log','mic-cleanup']);p.add_argument('file',nargs='?',choices=sorted(packages()));p.add_argument('--approved',action='store_true');p.add_argument('--prompt')
  a=p.parse_args()
  if a.step in ['stage','install','result','cleanup'] and not a.file:p.error('Paketdatei erforderlich')
- {'stage':lambda:stage(a.file),'install':lambda:install(a.file,a.approved),'result':lambda:result(a.file),'cleanup':lambda:cleanup(a.file),'launch':lambda:launch(a.approved),'launch-result':launch_result,'restore':lambda:restore(a.approved),'mic-stage':mic_stage,'mic-capture':lambda:mic_capture(a.approved),'mic-log':mic_log,'mic-cleanup':mic_cleanup}[a.step]()
+ {'stage':lambda:stage(a.file),'install':lambda:install(a.file,a.approved),'result':lambda:result(a.file),'cleanup':lambda:cleanup(a.file),'launch':lambda:launch(a.approved),'launch-result':launch_result,'restore':lambda:restore(a.approved),'mic-stage':mic_stage,'mic-capture':lambda:mic_capture(a.approved,a.prompt),'mic-log':mic_log,'mic-cleanup':mic_cleanup}[a.step]()
 if __name__=='__main__':main()

@@ -9,6 +9,7 @@ Stand: 31.10.2026. Die Abschnitte unten sind chronologisch; diese Zusammenfassun
 - Mit XNNPACK (Embedding und Klassifikator): 13,5 ms Median, 16,7 ms p95 pro 80-ms-Block, 0,16 CPU-Kerne. Ohne XNNPACK: 43 ms, 0,49 Kerne. HyperTizen-Aufnahme und YouTube blieben während der Messläufe unbeeinträchtigt.
 - Die frühere Installationsablehnung `-22` lag am Installationsweg (`pkgcmd` im SDK-Benutzerkontext), nicht an Signatur, Bibliothek oder Modellen.
 
+- **Testserie mit echter Stimme auf dem TV (31.10.):** 3 von 3 Sprechversuchen erkannt (Score 0,93/0,96/0,97 auf der echo-unterdrückten Spur), 0 Fehlalarme (Lauf ohne Sprache max. 0,0011; in allen TV-only-Phasen kein Score über 0,05). Ohne Echo-Unterdrückung nur 0,20/0,63/0,13.
 - **Erster Treffer mit echter Stimme auf dem TV (31.10.):** geführter Mikrofontest bei laufendem YouTube; Echo-Unterdrückung und Wake-Word-Kette liefen auf dem TV, nur Scores verließen ihn. Echo-unterdrückte Spur: Score 0,93 in der Sprechphase („Okay Nabu, wie spät ist es?“), Rohspur: 0,20. In den Phasen nur mit TV-Ton kein Score über 0,05.
 
 **Nicht nachgewiesen:** Erkennungs- und Fehlalarmrate über mehrere Versuche, Echtzeitbetrieb (AEC und Erkennung laufen bisher nach der Aufnahme auf gepufferten Daten), Dauerbetrieb, Autostart, Standby, Weiterleitung an Home Assistant nach einem Treffer. Die früheren Home-Assistant-Pipelineversuche sind kein Nachweis für die lokale Erkennung; Home Assistant ist an der Erkennung nicht beteiligt.
@@ -292,3 +293,20 @@ Sprechphase laut Aufnahme 7,9–15,9 s; Scores ≥ 0,05 nur zwischen 11,3 und 12
 Danach: alle temporären Dateien entfernt (geprüft), kein Test- oder EchoProbe-Prozess aktiv, YouTube mit derselben PID, HyperTizen verbunden. Hinweis: HyperTizen lief heute bereits vor dem ersten Eingriff unter neuer PID 23992 (Aufnahmeprozess etwa um 09:58 neu gestartet, TV-Uptime 4,7 h); das steht nicht im Zusammenhang mit diesen Tests.
 
 Einordnung: Ein einzelner Treffer, eine Person, ein Abstand, ein TV-Inhalt. Erkennungsrate, Fehlalarme und Echtzeitbetrieb sind noch offen; AEC und Erkennung arbeiten hier nach der Aufnahme auf gepufferten Daten.
+
+### Testserie und Sprechtext im Overlay (31.10.2026)
+
+Auf Wunsch des Nutzers zeigt das Overlay jetzt den zu sprechenden Text: `HT_SPEAK_PROMPT` (über `wake_install_test.py mic-capture --prompt "…"`, auf Rechner und TV geprüft: höchstens 48 Zeichen aus Buchstaben inkl. Umlaute, Ziffern, Leerzeichen und `,.?!-`). Vorschau „Gleich sagen: »…«“ in den Phasen davor, in der grünen Phase „Sage: »…«“. `NICHTS` erzeugt einen Lauf ohne Sprache: Überschrift „NICHTS SAGEN“, keine grüne Fläche. Ein ungültiger Text bricht vor dem Öffnen des Mikrofons ab.
+
+Alle Läufe bei laufendem YouTube, je ein freigegebener geführter Test, Auswertung in der Test-App 0.4.0 auf dem TV (XNNPACK), Spuren danach gelöscht:
+
+| Lauf | Gesprochen | TV-Ton (Referenz-RMS) | roh max. | AEC max. | erkannt |
+| --- | --- | --- | --- | --- | --- |
+| 1 | „Okay Nabu, wie spät ist es?“ ×2 | 1416 | 0,20 | **0,93** (11,4 s) | ja |
+| 2 | „Okay Nabu“ ×2 | 738 | 0,63 | **0,96** (9,8 s) | ja |
+| 3 | „Okay Nabu“, weiter weg/leiser (Overlay-Text) | 1455 | 0,13 | **0,97** (9,8 s) | ja |
+| 4 | nichts (Overlay „NICHTS SAGEN“) | 720 | 0,0011 | 0,0011 | nein (korrekt) |
+
+Beobachtungen: In allen Läufen keine Scores ≥ 0,05 außerhalb der eigentlichen Äußerung. Bei zweimal Gesagtem ergab sich jeweils nur ein zusammenhängender Trefferbereich (ca. 0,5–1 s); ob die zweite Äußerung nicht erkannt wurde oder mit der ersten verschmolz, lässt sich aus den Scores allein nicht trennen. Ohne Echo-Unterdrückung wäre keiner der Versuche erkannt worden. HyperTizen (PID 23992) blieb verbunden, YouTube mit derselben PID; nach jedem Lauf keine Testdateien und kein Testprozess mehr auf dem TV.
+
+Grenzen: eine Person, ein Raum, YouTube-Inhalte, 4 Läufe mit zusammen etwa 50 s reinem TV-Ton. Für eine belastbare Fehlalarmrate sind deutlich längere Laufzeiten nötig (Streaming-Betrieb).

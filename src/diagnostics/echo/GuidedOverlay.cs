@@ -106,10 +106,20 @@ internal static class GuidedOverlay {
         finally{if(window!=IntPtr.Zero)evas_object_hide(window);}
     }
     private static IntPtr Text(IntPtr canvas,int x,int y,int size){var obj=evas_object_text_add(canvas);if(obj==IntPtr.Zero)throw new Exception("overlay text");evas_object_text_font_set(obj,"Sans",size);evas_object_color_set(obj,255,255,255,255);evas_object_move(obj,x,y);evas_object_pass_events_set(obj,1);evas_object_show(obj);return obj;}
+    // Optional phrase to say during the speech phase (HT_SPEAK_PROMPT); "NICHTS" marks a no-speech run.
+    static readonly string Prompt=ValidPrompt(Environment.GetEnvironmentVariable("HT_SPEAK_PROMPT"));
+    static string ValidPrompt(string p){
+        if(string.IsNullOrEmpty(p))return null;
+        if(p.Length>48||!System.Text.RegularExpressions.Regex.IsMatch(p,"^[A-Za-z0-9ÄÖÜäöüß ,.?!-]+$"))throw new Exception("speak prompt not allowed");
+        return p;
+    }
+    static bool Silent=>Prompt=="NICHTS";
     private static void Set(int state){
-        string heading=state==-1?"TEST WIRD VORBEREITET":state==0?"BITTE STILL BLEIBEN":state==1?"JETZT SPRECHEN":state==2?"JETZT WIEDER STILL SEIN":state==3?"TEST BEENDET":"TEST ABGEBROCHEN";
-        string detail=state==-1?"Bitte noch nicht sprechen.":state==0?"8 Sekunden: Fernsehton wird gemessen.":state==1?"8 Sekunden: Sprich normal einen Satz.":state==2?"4 Sekunden: Bitte nicht mehr sprechen.":state==3?"Nicht weiter sprechen. Danke!":"Bitte nicht weiter sprechen.";
-        evas_object_text_text_set(title,heading);evas_object_text_text_set(subtitle,detail);evas_object_color_set(box,state==1?0:15,state==1?105:55,state==1?45:95,245);
+        string heading=state==-1?"TEST WIRD VORBEREITET":state==0?"BITTE STILL BLEIBEN":state==1?(Silent?"NICHTS SAGEN":"JETZT SPRECHEN"):state==2?"JETZT WIEDER STILL SEIN":state==3?"TEST BEENDET":"TEST ABGEBROCHEN";
+        string next=Prompt==null?"":Silent?" Gleich: nichts sagen.":" Gleich sagen: \u00bb"+Prompt+"\u00ab";
+        string detail=state==-1?"Bitte noch nicht sprechen."+next:state==0?"8 Sekunden: Fernsehton wird gemessen."+next:state==1?(Silent?"8 Sekunden: Diesmal bitte nichts sagen.":Prompt!=null?"Sage: \u00bb"+Prompt+"\u00ab":"8 Sekunden: Sprich normal einen Satz."):state==2?"4 Sekunden: Bitte nicht mehr sprechen.":state==3?"Nicht weiter sprechen. Danke!":"Bitte nicht weiter sprechen.";
+        bool green=state==1&&!Silent;
+        evas_object_text_text_set(title,heading);evas_object_text_text_set(subtitle,detail);evas_object_color_set(box,green?0:15,green?105:55,green?45:95,245);
     }
     private static void Cue(int state){
         var done=new ManualResetEventSlim(false);
