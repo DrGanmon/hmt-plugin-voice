@@ -603,3 +603,10 @@ Der lautere Versuch wurde erkannt: `SERVICE_INTERRUPT score=0.91`, `PLAY_CANCELL
 
 - **Lautstärke:** Antworten werden in `AnswerAudio.PlayStream` digital abgeschwächt (`answer_volume` in `ht-voice-settings.json`, Standard 0,75, einstellbar 100/75/50/35 % auf der Einrichtungsseite). Die zweite AEC-Stufe erhält den abgeschwächten Ton als Referenz.
 - **Stopp während der Antwort:** Solange die eigene Antwort läuft (inkl. 1,5 s Echo-Nachlauf), legt der Dienst `sdk_tools/ht-wake-answering` an. Die Wake-Word-App prüft die Datei alle 250 ms und senkt die Schwelle dann von 0,7 auf 0,45 (1 s Nachlauf für die FIFO-Verzögerung). Die Diagnose hatte bei normaler Stimme 0,52 ergeben. `STREAM_HIT` protokolliert die verwendete Schwelle. Möglicher Nachteil: etwas häufigere Fehlauslösungen während Antworten.
+
+### Last im Dauerbetrieb (31.10., gemessen über `/proc/<pid>/stat`, 20 s)
+
+Vorher bei laufendem YouTube: EchoProbe-Dienst 74 % eines Kerns, davon **52 % Kernelzeit**; Wake-Word-App (1.3.1) 59 % (fast nur Nutzerzeit, ~1100 Seitenfehler/s); `tzcapturesample` 63 %.
+
+- **EchoProbe:** Leser und Verarbeitung pollten je alle 2 ms (leere nicht blockierende `snd_pcm_readi` beider Geräte). Jetzt schläft der Leser 10 ms zwischen leeren Durchläufen (kleinster ALSA-Puffer ≈ 170 ms), die Verarbeitung wartet auf ein Signal des Lesers (`AlsaReader.DataReady`, höchstens 20 ms).
+- **Wake-Word-App 1.3.2:** `WakeEngine` und `Net.Run` legen pro 80-ms-Block keine Arrays mehr an (flache Mel-/Merkmalsfenster, wiederverwendete Ein-/Ausgabepuffer, `float[]`-Überladungen der Kopierfunktionen). `wake_compare.py --xnnpack`: unverändert (Mel 4,8·10⁻⁷, Embedding 5,8·10⁻⁵, Score 2,0·10⁻⁹).

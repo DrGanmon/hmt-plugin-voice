@@ -54,6 +54,9 @@ partial class Program {
  [DllImport(Lib)] static extern UIntPtr TfLiteTensorByteSize(IntPtr t);
  [DllImport(Lib)] static extern int TfLiteTensorCopyFromBuffer(IntPtr t,byte[] b,UIntPtr n);
  [DllImport(Lib)] static extern int TfLiteTensorCopyToBuffer(IntPtr t,byte[] b,UIntPtr n);
+ // float[] overloads: blittable arrays are pinned and passed directly, without an extra byte copy.
+ [DllImport(Lib)] static extern int TfLiteTensorCopyFromBuffer(IntPtr t,float[] b,UIntPtr n);
+ [DllImport(Lib)] static extern int TfLiteTensorCopyToBuffer(IntPtr t,float[] b,UIntPtr n);
  [DllImport(Lib)] static extern int TfLiteInterpreterInvoke(IntPtr p);
  static void Check(int n,string name){if(n!=0)throw new Exception(name+" status="+n);}
  static int Size(IntPtr t){ulong n=TfLiteTensorByteSize(t).ToUInt64();if(n==0||n>16*1024*1024)throw new Exception("tensor size bound");return (int)n;}

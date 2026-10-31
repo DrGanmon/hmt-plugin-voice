@@ -42,6 +42,8 @@ sealed class AlsaReader {
  // Optional (service mode): restart both devices together after an overrun instead of failing; a (-1,null,0)
  // item tells the processing to resynchronise. Live/guided tests keep failing so their results stay clean.
  public Func<bool> Recover;public int Recoveries;
+ // Signalled after new audio was queued, so the processing can wait instead of polling.
+ public readonly AutoResetEvent DataReady=new AutoResetEvent(false);
  public AlsaReader(IntPtr mic,IntPtr reference,Stopwatch clock,Func<IntPtr,short[],int,int> read){devices=new[]{mic,reference};this.clock=clock;this.read=read;}
  public void Start(){thread=new Thread(Run){IsBackground=true,Priority=ThreadPriority.Highest,Name="alsa-reader"};thread.Start();}
  public void Stop(){stop=true;thread?.Join(1000);}
@@ -61,7 +63,9 @@ sealed class AlsaReader {
     }
    // About 10 s of audio: if processing is that far behind, stop instead of growing without bound.
    if(Items.Count>400){ErrorCode=-1000;ErrorAtMs=clock.ElapsedMilliseconds;ErrorSource=2;return;}
-   if(!got)Thread.Sleep(2);
+   // 10 ms between passes keeps the wakeups and empty non-blocking reads low (each costs a system call per
+   // device); the smallest ALSA buffer (reference, about 170 ms) still has ample headroom.
+   if(got)DataReady.Set();else Thread.Sleep(10);
   }
  }
 }
@@ -166,7 +170,7 @@ partial class EchoProbe {
       }
      }catch(Exception e){Console.WriteLine("HITFILE_ERROR "+e.GetType().Name);lastHitPoll=long.MaxValue/2;}
     }
-    if(!received)Thread.Sleep(1);
+    if(!received)reader.DataReady.WaitOne(20);
    }
    }finally{reader.Stop();}
    cue(3);

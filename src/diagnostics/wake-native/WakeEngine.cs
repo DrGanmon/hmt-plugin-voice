@@ -24,19 +24,22 @@ partial class Program {
   }
   public void Resize(params int[] dims){
    if(inputDims!=null&&System.Linq.Enumerable.SequenceEqual(inputDims,dims))return;
-   Check(TfLiteInterpreterResizeInputTensor(runner,0,dims,dims.Length),"resize");Check(TfLiteInterpreterAllocateTensors(runner),"allocate");inputDims=(int[])dims.Clone();
+   Check(TfLiteInterpreterResizeInputTensor(runner,0,dims,dims.Length),"resize");Check(TfLiteInterpreterAllocateTensors(runner),"allocate");inputDims=(int[])dims.Clone();outputShape=null;
   }
-  public float[] Run(float[] input,out int[] shape){
+  // Input and output buffers are reused (12.5 calls per second in continuous operation, no garbage). The returned
+  // array is only valid until the next Run of this network.
+  float[] output=Array.Empty<float>();int[] outputShape;
+  public float[] Run(float[] input,int count,out int[] shape){
    if(inputDims==null)throw new Exception("Resize before Run");
-   var t=TfLiteInterpreterGetInputTensor(runner,0);if(TfLiteTensorType(t)!=1||Size(t)!=input.Length*4)throw new Exception("input type/size");
-   var bytes=new byte[input.Length*4];Buffer.BlockCopy(input,0,bytes,0,bytes.Length);Check(TfLiteTensorCopyFromBuffer(t,bytes,(UIntPtr)bytes.Length),"copy input");
+   var t=TfLiteInterpreterGetInputTensor(runner,0);if(TfLiteTensorType(t)!=1||Size(t)!=count*4||count>input.Length)throw new Exception("input type/size");
+   Check(TfLiteTensorCopyFromBuffer(t,input,(UIntPtr)(count*4)),"copy input");
    Check(TfLiteInterpreterInvoke(runner),"invoke");
    var o=TfLiteInterpreterGetOutputTensor(runner,0);if(TfLiteTensorType(o)!=1)throw new Exception("output type");
-   var raw=new byte[Size(o)];Check(TfLiteTensorCopyToBuffer(o,raw,(UIntPtr)raw.Length),"copy output");
-   shape=new int[TfLiteTensorNumDims(o)];for(int i=0;i<shape.Length;i++)shape[i]=TfLiteTensorDim(o,i);
-   var result=new float[raw.Length/4];Buffer.BlockCopy(raw,0,result,0,raw.Length);
-   foreach(var v in result)if(float.IsNaN(v)||float.IsInfinity(v))throw new Exception("nonfinite output");
-   return result;
+   int bytes=Size(o);if(bytes%4!=0)throw new Exception("output size");
+   if(output.Length!=bytes/4||outputShape==null){output=new float[bytes/4];outputShape=new int[TfLiteTensorNumDims(o)];for(int i=0;i<outputShape.Length;i++)outputShape[i]=TfLiteTensorDim(o,i);}
+   Check(TfLiteTensorCopyToBuffer(o,output,(UIntPtr)bytes),"copy output");shape=outputShape;
+   foreach(var v in output)if(float.IsNaN(v)||float.IsInfinity(v))throw new Exception("nonfinite output");
+   return output;
   }
   public void Dispose(){if(runner!=IntPtr.Zero)TfLiteInterpreterDelete(runner);if(options!=IntPtr.Zero)TfLiteInterpreterOptionsDelete(options);if(model!=IntPtr.Zero)TfLiteModelDelete(model);if(xnnpack!=IntPtr.Zero)TfLiteXNNPackDelegateDelete(xnnpack);runner=options=model=xnnpack=IntPtr.Zero;}
  }
@@ -44,36 +47,37 @@ partial class Program {
   public const int Chunk=1280,MelBins=32,MelWindow=76,EmbeddingSize=96,ContextSamples=Chunk+3*160;
   readonly Net mel,embedding,classifier;readonly int featureFrames;
   readonly short[] raw=new short[ContextSamples];int rawCount;
-  readonly List<float[]> melRows=new List<float[]>();readonly List<float[]> features=new List<float[]>();
+  // Mel window (76 x 32) and feature history (16 x 96) as flat arrays shifted in place: no allocation per chunk.
+  readonly float[] melInput=new float[ContextSamples],melWindow=new float[MelWindow*MelBins],context;
   public int Chunks{get;private set;}
   public int LastMelFrames{get;private set;}
   public double MelMs,EmbeddingMs,ClassifierMs;
   public WakeEngine(string modelDirectory,string wakeModel,int featureFrames=16){
    mel=new Net(Path.Combine(modelDirectory,"melspectrogram.tflite"));embedding=new Net(Path.Combine(modelDirectory,"embedding_model.tflite"),true);
    classifier=new Net(Path.Combine(modelDirectory,wakeModel),true);this.featureFrames=featureFrames;classifier.Resize(1,featureFrames,EmbeddingSize);
+   embedding.Resize(1,MelWindow,MelBins,1);
    // Reference starts the mel buffer with ones (76 x 32); its random initial feature history is replaced
    // by zeros here, so scores are only comparable once featureFrames own embeddings exist.
-   for(int i=0;i<MelWindow;i++){var row=new float[MelBins];for(int j=0;j<MelBins;j++)row[j]=1;melRows.Add(row);}
-   for(int i=0;i<featureFrames;i++)features.Add(new float[EmbeddingSize]);
+   Array.Fill(melWindow,1f);context=new float[featureFrames*EmbeddingSize];
   }
   public string Xnnpack=>"embedding="+(embedding.Xnnpack?"on":"off")+",classifier="+(classifier.Xnnpack?"on":"off");
-  public float[] LastEmbedding=>features[features.Count-1];
-  public float[][] LastMel(){var r=new float[LastMelFrames][];for(int i=0;i<LastMelFrames;i++)r[i]=melRows[melRows.Count-LastMelFrames+i];return r;}
+  public float[] LastEmbedding{get{var r=new float[EmbeddingSize];Array.Copy(context,context.Length-EmbeddingSize,r,0,EmbeddingSize);return r;}}
+  public float[][] LastMel(){var r=new float[LastMelFrames][];for(int i=0;i<LastMelFrames;i++){r[i]=new float[MelBins];Array.Copy(melWindow,(MelWindow-LastMelFrames+i)*MelBins,r[i],0,MelBins);}return r;}
   public float Process(short[] chunk){
    if(chunk.Length!=Chunk)throw new ArgumentException("chunk must be 1280 samples");
    // Keep the last 1760 samples: the reference feeds 1280 new samples plus 3 hops of context to the mel model.
    int keep=Math.Min(rawCount,ContextSamples-Chunk);Array.Copy(raw,rawCount-keep,raw,0,keep);Array.Copy(chunk,0,raw,keep,Chunk);rawCount=keep+Chunk;
-   var input=new float[rawCount];for(int i=0;i<rawCount;i++)input[i]=raw[i];
-   var timer=Stopwatch.StartNew();mel.Resize(1,rawCount);var spec=mel.Run(input,out var shape);MelMs+=timer.Elapsed.TotalMilliseconds;
+   for(int i=0;i<rawCount;i++)melInput[i]=raw[i];
+   var timer=Stopwatch.StartNew();mel.Resize(1,rawCount);var spec=mel.Run(melInput,rawCount,out var shape);MelMs+=timer.Elapsed.TotalMilliseconds;
    int frames=spec.Length/MelBins;if(frames*MelBins!=spec.Length||shape[shape.Length-1]!=MelBins)throw new Exception("mel shape");
-   for(int f=0;f<frames;f++){var row=new float[MelBins];for(int j=0;j<MelBins;j++)row[j]=spec[f*MelBins+j]/10+2;melRows.Add(row);}
-   if(melRows.Count>MelWindow)melRows.RemoveRange(0,melRows.Count-MelWindow);LastMelFrames=Math.Min(frames,MelWindow);
-   var window=new float[MelWindow*MelBins];for(int f=0;f<MelWindow;f++)Array.Copy(melRows[f],0,window,f*MelBins,MelBins);
-   timer.Restart();embedding.Resize(1,MelWindow,MelBins,1);var emb=embedding.Run(window,out _);EmbeddingMs+=timer.Elapsed.TotalMilliseconds;
+   int fresh=Math.Min(frames,MelWindow),skip=frames-fresh;
+   Array.Copy(melWindow,fresh*MelBins,melWindow,0,(MelWindow-fresh)*MelBins);
+   for(int f=0;f<fresh;f++)for(int j=0;j<MelBins;j++)melWindow[(MelWindow-fresh+f)*MelBins+j]=spec[(skip+f)*MelBins+j]/10+2;
+   LastMelFrames=fresh;
+   timer.Restart();var emb=embedding.Run(melWindow,melWindow.Length,out _);EmbeddingMs+=timer.Elapsed.TotalMilliseconds;
    if(emb.Length!=EmbeddingSize)throw new Exception("embedding shape");
-   features.Add(emb);if(features.Count>featureFrames)features.RemoveRange(0,features.Count-featureFrames);
-   var context=new float[featureFrames*EmbeddingSize];for(int f=0;f<featureFrames;f++)Array.Copy(features[f],0,context,f*EmbeddingSize,EmbeddingSize);
-   timer.Restart();var score=classifier.Run(context,out _);ClassifierMs+=timer.Elapsed.TotalMilliseconds;
+   Array.Copy(context,EmbeddingSize,context,0,context.Length-EmbeddingSize);Array.Copy(emb,0,context,context.Length-EmbeddingSize,EmbeddingSize);
+   timer.Restart();var score=classifier.Run(context,context.Length,out _);ClassifierMs+=timer.Elapsed.TotalMilliseconds;
    if(score.Length!=1)throw new Exception("classifier shape");
    Chunks++;
    // Model.predict reports 0 until five predictions are buffered.

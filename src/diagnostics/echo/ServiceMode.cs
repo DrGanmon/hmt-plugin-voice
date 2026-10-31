@@ -191,7 +191,7 @@ partial class EchoProbe {
        }catch(Exception e){Console.WriteLine("DIAG_ERROR "+e.GetType().Name);}
       }
      }
-     if(!received)Thread.Sleep(2);
+     if(!received)reader.DataReady.WaitOne(20);
     }
     Console.WriteLine("SERVICE_STOP_REQUESTED");
    }finally{reader.Stop();}
