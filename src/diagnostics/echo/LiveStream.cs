@@ -70,8 +70,8 @@ partial class EchoProbe {
    var a=new short[160];var b=new short[160];var c=new short[160];var bytes=new byte[320];bool aligned=false;long written=0,lastFlush=0,totalMic=0,totalRef=0,trackStartMs=0;int phase=0;System.Threading.Tasks.Task<(int shift,double lag,double correlation)> alignTask=null;
    cue(0);Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");Console.WriteLine("LIVE_STARTED duration_s="+LivePlan.DurationMs/1000+" speak_s="+LivePlan.SpeakMs/1000);Console.Out.Flush();
    var clock=Stopwatch.StartNew();
-   long lastPass=0;
-   while(clock.ElapsedMilliseconds<LivePlan.DurationMs){
+   long lastPass=0;bool stopEarly=false;
+   while(clock.ElapsedMilliseconds<LivePlan.DurationMs&&!stopEarly){
     long passStart=clock.ElapsedMilliseconds;if(passStart-lastPass>250&&lastPass>0)Console.WriteLine("LOOP_STALL ms="+(passStart-lastPass)+" at_ms="+passStart);lastPass=passStart;
     int next=LivePlan.Phase((int)clock.ElapsedMilliseconds);if(next!=phase&&next<3){cue(next);phase=next;Console.WriteLine("CUE "+phase+" elapsed_ms="+clock.ElapsedMilliseconds);}
     bool received=false;
@@ -86,6 +86,8 @@ partial class EchoProbe {
        else{var r16=resampler.Process(mono,n);refQ.Add(r16,r16.Length);totalRef+=r16.Length;if(calibRef!=null)calibRef.AddRange(r16);}
       }
       else if(n==-11||n==0)break;
+      // After a hit the request is already running: end the capture early but still deliver the answer.
+      else if(assistantTask!=null){Console.WriteLine("CAPTURE_STOPPED_EARLY source="+source+" code="+n+" at_ms="+clock.ElapsedMilliseconds);stopEarly=true;break;}
       else throw new Exception("PCM discontinuity "+source+" "+n+" at_ms="+clock.ElapsedMilliseconds);
      }
     // After calibration, estimate the delay once on a background thread so the read loop never stalls

@@ -117,6 +117,7 @@ def live(approved,prompt,seconds=None,assist=False):
  if '--no-stage' not in sys.argv:stage(None,True);mic_stage()
  d=backup();save(d,'live-consent',{'live_approved':True,'prompt':prompt,'speak_seconds':seconds or 20,'audio_leaves_tv':bool(assist),'assist_handoff':bool(assist)})
  capture(d,'before-live');running(d,'running-before-live')
+ env=('HT_LIVE_SPEAK_SECONDS='+str(int(seconds))+' ' if seconds else '')
  # Fallback address for the Home Assistant host from the shell resolver (non-secret; the dotnet process may not resolve it).
  try:
   meta=json.loads(api('sdk-exec',{'command':'cat '+REMOTE+'ht-assistant-meta.json 2>/dev/null'})['output'] or '{}')
@@ -124,7 +125,6 @@ def live(approved,prompt,seconds=None,assist=False):
   if host and re.fullmatch(r'[A-Za-z0-9.-]{1,253}',host):env+='HT_HA_ADDRESS=$(getent hosts '+host+' | cut -d" " -f1) '
  except ValueError:pass
  # Two short commands: one long command exceeds the firmware argument limit and silently does nothing.
- env=('HT_LIVE_SPEAK_SECONDS='+str(int(seconds))+' ' if seconds else '')
  if assist:
   # Hand-off after the first hit to the one-shot receiver of tools/assist_test.py receive (must be running).
   url=json.loads((ROOT/'.private/assist-test-receiver.json').read_text())['url']

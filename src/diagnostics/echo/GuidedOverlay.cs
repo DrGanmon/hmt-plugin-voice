@@ -104,7 +104,9 @@ internal static class GuidedOverlay {
             var canvas=evas_object_evas_get(window);if(canvas==IntPtr.Zero)throw new Exception("overlay canvas");
             box=evas_object_rectangle_add(canvas);evas_object_move(box,1010,70);evas_object_resize(box,830,155);evas_object_pass_events_set(box,1);evas_object_show(box);
             title=Text(canvas,1040,95,34);subtitle=Text(canvas,1040,155,22);Set(-1);
-            icon=new AssistantIcon(canvas,1770,930,46);ecore_timer_add(1.0/30,IconCallback,IntPtr.Zero);
+            icon=new AssistantIcon(canvas,1770,930,46);
+            // 10 fps: every frame repaints the full-screen SHM window in software, which competes with the capture loop.
+            ecore_timer_add(0.1,IconCallback,IntPtr.Zero);
             evas_object_pass_events_set(window,1);evas_object_show(window);
             new Thread(()=>{
                 try{result=capture(Cue);}catch(Exception e){Console.WriteLine("GUIDED_ERROR "+e.GetType().Name);result=1;}
