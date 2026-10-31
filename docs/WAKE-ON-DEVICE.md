@@ -441,3 +441,14 @@ Nutzer bestätigte zu Stufe 1: Ansage über die Soundbar gehört, YouTube lief w
 Test-App 0.9.0: Paket mit genau dem Privileg `volume.set` (vom TV bei Stufe PUBLIC angenommen; das Build prüft, dass sonst keines enthalten ist). Bei Auslöseinhalt `duck`: eigener Ausgabestrom als Sprachinformation (kein Fokus), Medien-Streams mit 500 ms Übergang auf 30 % abgesenkt, 600 ms warten, Ansage, im `finally` Absenkung aufheben und 600 ms Übergang abwarten, alle Handles freigeben. `wake_install_test.py play --approved --duck`.
 
 Freigegeben bei laufendem YouTube: `DUCKING_ACTIVATE rc=0`, `PLAY_STARTED seconds=7.25`, `PLAY_DONE wall_ms=8222`, `DUCKING_DEACTIVATE rc=0`, `PASS answer playback`. Der Ducking-Status-Callback meldete sich nicht (vermutlich mangels eigener Ereignisschleife im Testprogramm). YouTube mit derselben PID, HyperTizen verbunden, alles entfernt. Der Nutzer bestätigte: YouTube wurde hörbar leiser, kehrte danach auf normale Lautstärke zurück und lief weiter. System- und Soundbar-Lautstärke wurden nicht verändert.
+
+## Einrichtung auf dem TV: Home-Assistant-Zugang und Pipeline (vorbereitet)
+
+Entscheidungen des Nutzers (31.10.2026): Auf dem TV wird **nur das Home-Assistant-Token** gespeichert (KI-Schlüssel bleiben in Home Assistant und werden über die Pipeline gewählt); die Einrichtungsseite läuft im **Starthelfer** (Port 8097); nach dem Aktivierungswort darf die gewählte Pipeline **vollständig** laufen (STT → Konversationsagent inkl. Gerätesteuerung → Sprachausgabe).
+
+`src/helper/service/assistant.js`:
+- `GET /assistant`: statische Seite ohne Geheimnisse. Der Browser verbindet sich mit dem eingegebenen Token direkt per WebSocket mit Home Assistant und lädt `assist_pipeline/pipeline/list` (bevorzugte Pipeline vorausgewählt, STT/Agent/TTS angezeigt).
+- `GET|POST|DELETE /assistant/config`: nur mit Capture- oder Control-Token („TV-Schlüssel“). Eingaben werden streng geprüft (URL, Token-Zeichen, Pipeline-ID). Das Token wird als Übergabedatei geschrieben und sofort vom SDK-Benutzer mit `umask 077` nach `sdk_tools/ht-assistant.json` (0600) kopiert, die Übergabedatei gelöscht; das Token erscheint in keiner Befehlszeile. Der Helper behält nur Metadaten (Adresse, Pipeline, letzte vier Token-Zeichen, Zeit) in `ht-assistant-meta.json`.
+- Test `tests/assistant.test.cjs` (in `make test`): Validierung inkl. Injektionsversuchen, Token nur in 0600-Datei, nie in Befehlen, Metadaten und Seite ohne Geheimnisse, Löschen.
+
+Nicht installiert: Das erfordert ein Update des produktiven Starthelfers (kurze Unterbrechung der LED-Aufnahme) und eine eigene Freigabe. Offen: Grenze, dass Anmeldedaten im LAN unverschlüsselt über HTTP laufen (wie bei HA selbst ohne TLS); der direkte Pipeline-Client auf dem TV.
