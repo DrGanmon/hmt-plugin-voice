@@ -113,6 +113,27 @@ partial class Program {
   }
   Console.WriteLine("MIC_RESULT "+label+" chunks="+engine.Chunks+" max_score="+max.ToString("0.0000",ci)+" at_s="+(at*0.08).ToString("0.00",ci)+" detected="+(max>=0.7f)+" xnnpack="+engine.Xnnpack+" peaks="+(peaks.Count==0?"-":string.Join(",",peaks)));
  }
+ // Live mode: follows the echo-cancelled track that EchoProbe --live appends, scoring every 80 ms.
+ // Prints hits and a summary only; stops when the file stops growing for 3 s or after maxSeconds.
+ static void Follow(string path,int maxSeconds){
+  var ci=System.Globalization.CultureInfo.InvariantCulture;var total=Stopwatch.StartNew();
+  using var engine=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");
+  for(int wait=0;!File.Exists(path)&&wait<150;wait++)System.Threading.Thread.Sleep(100);
+  using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+  var bytes=new byte[WakeEngine.Chunk*2];var chunk=new short[WakeEngine.Chunk];int filled=0;float max=0;double lastHit=-10,maxLag=0;int hits=0;
+  var idle=Stopwatch.StartNew();Stopwatch audioClock=null;var times=new List<double>();
+  while(total.Elapsed.TotalSeconds<maxSeconds){
+   int n=file.Read(bytes,filled,bytes.Length-filled);
+   if(n<=0){if(audioClock!=null&&idle.Elapsed.TotalSeconds>3)break;System.Threading.Thread.Sleep(10);continue;}
+   idle.Restart();if(audioClock==null)audioClock=Stopwatch.StartNew();filled+=n;if(filled<bytes.Length)continue;filled=0;
+   Buffer.BlockCopy(bytes,0,chunk,0,bytes.Length);var timer=Stopwatch.StartNew();float score=engine.Process(chunk);times.Add(timer.Elapsed.TotalMilliseconds);
+   double audioS=engine.Chunks*0.08;double lag=audioClock.Elapsed.TotalSeconds-audioS;maxLag=Math.Max(maxLag,lag);max=Math.Max(max,score);
+   if(score>=0.7f&&audioS-lastHit>1.0){hits++;lastHit=audioS;Console.WriteLine("LIVE_HIT audio_s="+audioS.ToString("0.00",ci)+" score="+score.ToString("0.000",ci)+" behind_s="+lag.ToString("0.00",ci));}
+  }
+  times.Sort();
+  Console.WriteLine("LIVE_SUMMARY chunks="+engine.Chunks+" audio_s="+(engine.Chunks*0.08).ToString("0.00",ci)+" hits="+hits+" max_score="+max.ToString("0.0000",ci)+" max_behind_s="+maxLag.ToString("0.00",ci)
+   +" p50_ms="+(times.Count>0?times[times.Count/2]:0).ToString("0.0",ci)+" p95_ms="+(times.Count>0?times[(int)(times.Count*0.95)]:0).ToString("0.0",ci)+" xnnpack="+engine.Xnnpack);
+ }
  static void Chain(string pcmPath,string outPath){
   var bytes=File.ReadAllBytes(pcmPath);if(bytes.Length>16000*2*600)throw new Exception("input too large");
   var samples=new short[bytes.Length/2];Buffer.BlockCopy(bytes,0,samples,0,samples.Length*2);

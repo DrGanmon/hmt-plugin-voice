@@ -14,6 +14,16 @@ static class EchoDsp {
   int error;var state=speex_resampler_init(1,(uint)from,(uint)to,5,out error);if(state==IntPtr.Zero||error!=0)throw new Exception("resampler init "+error);
   try{uint n=(uint)input.Length,m=(uint)((long)input.Length*to/from+1024);var output=new short[m];int rc=speex_resampler_process_int(state,0,input,ref n,output,ref m);if(rc!=0||n!=input.Length)throw new Exception("resampler incomplete "+rc);Array.Resize(ref output,(int)m);return output;}finally{speex_resampler_destroy(state);}
  }
+ // Block-wise resampler for live operation; keeps the speex state between calls.
+ public sealed class StreamResampler:IDisposable {
+  IntPtr state;readonly int from,to;
+  public StreamResampler(int from,int to){this.from=from;this.to=to;int error;state=speex_resampler_init(1,(uint)from,(uint)to,5,out error);if(state==IntPtr.Zero||error!=0)throw new Exception("resampler init "+error);}
+  public short[] Process(short[] input,int count){
+   var block=new short[count];Array.Copy(input,block,count);uint n=(uint)count,m=(uint)((long)count*to/from+64);var output=new short[m];
+   int rc=speex_resampler_process_int(state,0,block,ref n,output,ref m);if(rc!=0||n!=count)throw new Exception("resampler incomplete "+rc);Array.Resize(ref output,(int)m);return output;
+  }
+  public void Dispose(){if(state!=IntPtr.Zero)speex_resampler_destroy(state);state=IntPtr.Zero;}
+ }
  public static short[] Mono(short[] input,int frames){var output=new short[frames];for(int i=0;i<frames;i++)output[i]=(short)(((int)input[2*i]+input[2*i+1])/2);return output;}
  public static double Rms(short[] x,int start,int count){double sum=0,sq=0;for(int i=start;i<start+count;i++){double v=x[i];sum+=v;sq+=v*v;}return Math.Sqrt(Math.Max(0,sq/count-Math.Pow(sum/count,2)));}
  public static double? Correlation(short[] a,int offset,short[] b,int start,int count){

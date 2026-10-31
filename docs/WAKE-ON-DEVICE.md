@@ -330,3 +330,10 @@ Folgerung für den Live-Betrieb: Mikrofon (SDK-Kontext, `soundpath`) und Erkennu
 3. Beide mit Watchdog und harter Laufzeitgrenze; Audio bleibt im RAM bzw. im Ringpuffer auf dem TV und wird am Ende gelöscht.
 
 Alternative (ungeprüft): Mikrofon direkt in der App über die Tizen-Audio-API mit dem öffentlichen Privileg `recorder`; offen, ob der TV dort das Fernfeldmikrofon liefert und wie die digitale Tonreferenz erreichbar wäre.
+
+### Live-Modus (vorbereitet, lokal geprüft)
+
+- `EchoProbe.dll --live` (SDK-Kontext): öffnet Mikrofon und Referenz wie im geführten Test, rechnet die Referenz blockweise mit einem dauerhaften Speex-Resampler (`EchoDsp.StreamResampler`) auf 16 kHz, misst in den ersten 8 s (Overlay „BITTE STILL BLEIBEN“) die Verzögerung wie der Offline-Pfad und richtet die beiden Warteschlangen danach einmalig aus. Danach läuft die Speex-AEC je 10 ms; die echo-unterdrückte Spur wird fortlaufend an `/home/owner/share/tmp/sdk_tools/ht-wake-live.pcm` angehängt. Plan: 0–8 s still, 8–28 s Sprechphase mit Overlay-Text, 28–32 s still; 70-s-Watchdog; Geräte und Gruppe werden danach zurückgesetzt. Selbsttest: Phasengrenzen und Warteschlange.
+- Test-App 0.5.0: Existiert die Live-Datei beim Start, liest die App sie mit, während sie wächst (`Follow`), bewertet je 80 ms und meldet `LIVE_HIT` (höchstens einer pro Sekunde, mit Rückstand zur Echtzeit) sowie `LIVE_SUMMARY`. Ende, wenn die Datei 3 s nicht wächst, spätestens nach 60 s.
+- Lokal geprüft: Der Piper-Satz „Okay Nabu, wie spät ist es?“ in Echtzeit in eine wachsende Datei geschrieben → `LIVE_HIT` bei 2,00 s Audiozeit, Rückstand ≈ 0 s, 3,8 ms je Block. Auf dem TV noch nicht ausgeführt.
+- `tools/wake_install_test.py live --approved --prompt "Okay Nabu"` startet beides nach Ende der `sdk-exec`-Sitzung; `mic-log`, `launch-result`, `mic-cleanup` (löscht auch die Live-Datei) wie gehabt.

@@ -5,7 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
-class EchoProbe {
+partial class EchoProbe {
  const string Alsa="libasound.so.2";
  [DllImport(Alsa)] static extern int snd_pcm_open(out IntPtr pcm,string name,int stream,int mode);
  [DllImport(Alsa)] static extern int snd_pcm_close(IntPtr pcm);
@@ -17,22 +17,31 @@ class EchoProbe {
  [DllImport("libc.so.6",SetLastError=true)] static extern int chmod(string path,uint mode);
  static void Check(int code,string action){if(code<0)throw new Exception(action+" "+code);}
  static int Main(string[] args){
-  if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();return 0;}
+  if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();LivePlan.SelfTest();return 0;}
+  if(args.Length==1&&args[0]=="--live"){
+   if(Environment.GetEnvironmentVariable("HT_ASSIST_URL")!=null)return 2;
+   new Thread(()=>{Thread.Sleep(70000);Environment.Exit(124);}){IsBackground=true}.Start();
+   return GuidedOverlay.Run(Live);
+  }
   if(args.Length!=1||(args[0]!="--capture"&&args[0]!="--guided"))return 2;
   bool guided=args[0]=="--guided";
   if(Environment.GetEnvironmentVariable("HT_ASSIST_URL")!=null&&!guided)return 2;
   new Thread(()=>{Thread.Sleep(guided?55000:35000);Environment.Exit(124);}){IsBackground=true}.Start();
   return guided?GuidedOverlay.Run(cue=>Capture(true,cue)):Capture(false,null);
  }
+ // Temporary soundpath group for this process only (file capability CAP_SETGID); caller restores the group.
+ static void OpenDevices(ref IntPtr mic,ref IntPtr reference,ref bool changed){
+  ulong caps=0;foreach(var line in File.ReadLines("/proc/self/status"))if(line.StartsWith("CapEff:"))caps=ulong.Parse(line.Substring(7).Trim(),NumberStyles.HexNumber);
+  if((caps&(1UL<<6))==0)throw new Exception("CAP_SETGID unavailable");
+  uint group=0;foreach(var line in File.ReadLines("/etc/group")){var p=line.Split(':');if(p[0]=="soundpath")group=uint.Parse(p[2]);}if(group==0)throw new Exception("soundpath unavailable");
+  Check(setegid(group),"setegid");changed=true;
+  Check(snd_pcm_open(out mic,"hw:2,6",1,1),"open microphone");Check(snd_pcm_set_params(mic,2,3,2,16000,0,100000),"microphone params");
+  Check(snd_pcm_open(out reference,"hw:0,5",1,1),"open reference");Check(snd_pcm_set_params(reference,2,3,2,48000,0,100000),"reference params");
+ }
  static int Capture(bool guided,Action<int> cue){
   uint original=getegid();bool changed=false;IntPtr mic=IntPtr.Zero,reference=IntPtr.Zero;
   try{
-   ulong caps=0;foreach(var line in File.ReadLines("/proc/self/status"))if(line.StartsWith("CapEff:"))caps=ulong.Parse(line.Substring(7).Trim(),NumberStyles.HexNumber);
-   if((caps&(1UL<<6))==0)throw new Exception("CAP_SETGID unavailable");
-   uint group=0;foreach(var line in File.ReadLines("/etc/group")){var p=line.Split(':');if(p[0]=="soundpath")group=uint.Parse(p[2]);}if(group==0)throw new Exception("soundpath unavailable");
-   Check(setegid(group),"setegid");changed=true;
-   Check(snd_pcm_open(out mic,"hw:2,6",1,1),"open microphone");Check(snd_pcm_set_params(mic,2,3,2,16000,0,100000),"microphone params");
-   Check(snd_pcm_open(out reference,"hw:0,5",1,1),"open reference");Check(snd_pcm_set_params(reference,2,3,2,48000,0,100000),"reference params");
+   OpenDevices(ref mic,ref reference,ref changed);
    // Fixed upper bounds; raw PCM exists only in this process's memory.
    int durationMs=guided?GuidedPlan.DurationMs:12000,capacitySeconds=guided?24:14;
    var m=new short[16000*2*capacitySeconds];var r=new short[48000*2*capacitySeconds];var chunk=new short[960*2];int nm=0,nr=0;int[] empty=new int[2];

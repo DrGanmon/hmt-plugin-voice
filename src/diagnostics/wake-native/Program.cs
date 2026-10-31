@@ -94,6 +94,7 @@ partial class Program {
 #else
   NativeLibrary.SetDllImportResolver(typeof(Program).Assembly,(name,asm,flags)=>name==Lib?NativeLibrary.Load(NativePath):IntPtr.Zero);
   if(args.Length==3&&args[0]=="--benchmark"){try{Benchmark(args[1],int.Parse(args[2]));return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
+  if(args.Length==2&&args[0]=="--follow"){try{Follow(args[1],60);return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
   if(args.Length==2&&args[0]=="--mic"){try{ScoreMicrophone(args[1],"file");return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
   if(args.Length==3&&args[0]=="--chain"){try{Chain(args[1],args[2]);return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
   // --installed: load runtime, models and test signal from the installed test package while running in the
@@ -106,7 +107,8 @@ partial class Program {
    // Packaged builds with a bundled test signal also stream it through the full chain (4 passes, ~32 s of audio).
    // Microphone tracks from a guided EchoProbe run take precedence over the synthetic benchmark.
    const string MicDir="/home/owner/share/tmp/sdk_tools/";bool mic=false;
-   foreach(var label in new[]{"raw","aec"}){var path=MicDir+"ht-wake-mic-"+label+".pcm";if(File.Exists(path)){ScoreMicrophone(path,label);mic=true;}}
+   if(File.Exists(MicDir+"ht-wake-live.pcm")){Follow(MicDir+"ht-wake-live.pcm",60);mic=true;}
+   else foreach(var label in new[]{"raw","aec"}){var path=MicDir+"ht-wake-mic-"+label+".pcm";if(File.Exists(path)){ScoreMicrophone(path,label);mic=true;}}
    if(mic)Console.WriteLine("PASS microphone wake scoring; scores only");
    else if(SignalPath!=null&&File.Exists(SignalPath)){Benchmark(SignalPath,4);Console.WriteLine("PASS chain benchmark; synthetic signal only");}
    return 0;}
