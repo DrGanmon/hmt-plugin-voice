@@ -117,12 +117,12 @@ internal static class GuidedOverlay {
     static bool Silent=>Prompt=="NICHTS";
     // Wake word hit banner: shown for 1.5 s without blocking the capture thread, then the current cue returns.
     static int current=-1,hitSerial;
-    public static void ShowHit(string score){
+    public static void ShowHit(string score,bool listening=false){
         Queue.Enqueue(()=>{
             hitSerial++;
-            evas_object_text_text_set(title,"ERKANNT: \u00bb"+(Prompt!=null&&!Silent?Prompt:"Okay Nabu")+"\u00ab");
-            evas_object_text_text_set(subtitle,"Wake Word auf dem TV erkannt (Score "+score+")");
-            evas_object_color_set(box,0,70,160,245);ecore_timer_add(1.5,RestoreCallback,(IntPtr)hitSerial);
+            evas_object_text_text_set(title,listening?"ERKANNT \u2013 JETZT FRAGE STELLEN":"ERKANNT: \u00bb"+(Prompt!=null&&!Silent?Prompt:"Okay Nabu")+"\u00ab");
+            evas_object_text_text_set(subtitle,listening?"8 Sekunden: Frage an Home Assistant (Score "+score+")":"Wake Word auf dem TV erkannt (Score "+score+")");
+            evas_object_color_set(box,0,70,160,245);ecore_timer_add(listening?8:1.5,RestoreCallback,(IntPtr)hitSerial);
         });
         ecore_main_loop_thread_safe_call_async(DispatchCallback,IntPtr.Zero);
     }

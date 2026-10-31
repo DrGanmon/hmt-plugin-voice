@@ -385,3 +385,11 @@ Am TV (31.10., Test-App 0.6.0, freigegeben bei laufendem YouTube): Nutzer sprach
 - `HT_LIVE_SPEAK_SECONDS` (über `wake_install_test.py live --seconds N`, 10–120 s, Standard 20) verlängert die Sprechphase, z. B. für Fehlalarmläufe mit `--prompt NICHTS`. EchoProbe-Watchdog = Laufzeit + 40 s; die App folgt bis 180 s (Watchdog 200 s). Overlay-Text im Fehlalarmlauf ohne feste Sekundenangabe.
 - Nach dem Ausrichten verwirft EchoProbe den Rückstand beider Warteschlangen bis auf 10 ms; die Spur beginnt damit nahe Echtzeit (`LIVE_ALIGNED track_start_ms=…`), Trefferzeiten sind direkt auf diesen Startpunkt bezogen.
 - Test-App 0.7.0. Lokal: Build und Selbsttests (inkl. Grenzen 10/120 s) bestanden; auf dem TV noch nicht ausgeführt.
+
+#### Fehlalarmlauf über 2 Minuten (31.10.2026)
+
+Test-App 0.7.0, freigegeben bei laufendem YouTube, `live --prompt NICHTS --seconds 120`, Nutzer sprach nicht. Ergebnis: 123,8 s live verarbeitet (1548 Blöcke), **0 Treffer**, höchster Score 0,0012; Spur begann bei 8,15 s (Rückstand verworfen), höchstens 0,16 s hinter Echtzeit, 22 ms je Block (p95 31 ms). Einmessung 99 ms. Danach alle Dateien entfernt, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID. Zusammen mit den übrigen Läufen etwa 3 Minuten TV-Ton ohne Fehlalarm – für eine belastbare Rate (z. B. pro Stunde) noch zu kurz.
+
+### Übergabe an Home Assistant nach einem Treffer (vorbereitet, nicht ausgeführt)
+
+Nur wenn `HT_ASSIST_URL` gesetzt ist (`wake_install_test.py live --assist`, Empfänger `tools/assist_test.py receive` muss laufen): Nach dem **ersten** Treffer puffert EchoProbe die nächsten 8 s (roh und AEC, nur RAM), das Overlay zeigt „ERKANNT – JETZT FRAGE STELLEN“, danach geht genau eine Übertragung auf einem Hintergrund-Thread an den einmaligen LAN-Empfänger (nur TV-IP, zufälliger Pfad, 7–9 s). Der Empfänger führt die lokale HA-Pipeline nur von STT bis STT aus (faster-whisper, keine Intents, keine Befehle, keine Sprachausgabe). Ohne URL bleibt alles auf dem TV. Die URL wird mit einem eigenen kurzen Befehl in eine 0600-Datei in `sdk_tools` geschrieben (Argumentlimit) und beim Aufräumen gelöscht. Puffer werden nach dem Senden gelöscht. Lokal gebaut, Selbsttest bestanden; benötigt eine eigene Freigabe für die Audioübertragung.

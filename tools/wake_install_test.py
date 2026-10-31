@@ -91,7 +91,8 @@ def restore(approved):
  sdk(d,'restore','/usr/bin/dotnet '+REMOTE+'SdbInstall.dll --launch '+FOREGROUND+' </dev/null 2>&1 | tail -c 2000; printf RESTORE_DONE')
  sdk(d,'restore-cleanup','rm -f '+' '.join(shlex.quote(REMOTE+n) for n in TOOL)+'; printf CLEANUP_DONE')
 ECHO=['EchoProbe.dll','EchoProbe.runtimeconfig.json','EchoProbe.deps.json'];ECHO_LOG=REMOTE+'ht-wake-echo.log'
-MIC_FILES=[REMOTE+'ht-wake-mic-raw.pcm',REMOTE+'ht-wake-mic-aec.pcm',REMOTE+'ht-wake-live.pcm',REMOTE+'ht-wake-live-hits.txt']
+ASSIST_URL_FILE=REMOTE+'ht-assist-url.txt'
+MIC_FILES=[ASSIST_URL_FILE,REMOTE+'ht-wake-mic-raw.pcm',REMOTE+'ht-wake-mic-aec.pcm',REMOTE+'ht-wake-live.pcm',REMOTE+'ht-wake-live-hits.txt']
 def mic_stage():
  out=ROOT/'.local/build/echo'
  run([dotnet(),'build',ROOT/'src/diagnostics/echo/EchoProbe.csproj','-c','Release','-o',out,'--no-incremental','--disable-build-servers','-p:RestoreConfigFile='+str(ROOT/'config/NuGet.offline.config')],environment(),'build-echo.log')
@@ -108,16 +109,22 @@ def mic_capture(approved,prompt=None):
  d=backup();save(d,'mic-consent',{'guided_capture_approved':True,'audio_leaves_tv':False,'prompt':prompt})
  capture(d,'before-mic');running(d,'running-before-mic')
  sdk(d,'mic-launch','(HT_WAKE_PCM_DIR=/home/owner/share/tmp/sdk_tools '+('HT_SPEAK_PROMPT='+shlex.quote(prompt)+' ' if prompt else '')+'/usr/bin/dotnet '+REMOTE+'EchoProbe.dll --guided; printf "ECHO_EXIT=%s\\n" "$?") </dev/null >'+ECHO_LOG+' 2>&1 & printf "ECHO_PID=%s\\n" "$!"')
-def live(approved,prompt,seconds=None):
+def live(approved,prompt,seconds=None,assist=False):
  # Live mode: EchoProbe --live (overlay, AEC every 10 ms, track grows in sdk_tools) and, 3 s later, the test app
  # following that track. Both are started after this sdk-exec session ends (sdbd allows one connection).
  if not approved:raise SystemExit('Live-Test nur mit --approved nach ausdrücklicher Freigabe')
  if not prompt or not re.fullmatch(r'[A-Za-z0-9ÄÖÜäöüß ,.?!-]{1,48}',prompt):raise SystemExit('Sprechtext erforderlich')
  if '--no-stage' not in sys.argv:stage(None,True);mic_stage()
- d=backup();save(d,'live-consent',{'live_approved':True,'prompt':prompt,'speak_seconds':seconds or 20,'audio_leaves_tv':False})
+ d=backup();save(d,'live-consent',{'live_approved':True,'prompt':prompt,'speak_seconds':seconds or 20,'audio_leaves_tv':bool(assist),'assist_handoff':bool(assist)})
  capture(d,'before-live');running(d,'running-before-live')
  # Two short commands: one long command exceeds the firmware argument limit and silently does nothing.
  env=('HT_LIVE_SPEAK_SECONDS='+str(int(seconds))+' ' if seconds else '')
+ if assist:
+  # Hand-off after the first hit to the one-shot receiver of tools/assist_test.py receive (must be running).
+  url=json.loads((ROOT/'.private/assist-test-receiver.json').read_text())['url']
+  if not re.fullmatch(r'http://[0-9.]+:[0-9]+/[A-Za-z0-9_-]+',url):raise SystemExit('Empfänger-URL ungültig')
+  sdk(d,'assist-url','umask 077; printf %s '+shlex.quote(url)+' >'+ASSIST_URL_FILE+'; echo URL_READY')
+  env+='HT_ASSIST_URL=$(cat '+ASSIST_URL_FILE+') '
  sdk(d,'live-echo','('+env+'HT_SPEAK_PROMPT='+shlex.quote(prompt)+' /usr/bin/dotnet '+REMOTE+'EchoProbe.dll --live; echo ECHO_EXIT=$?) </dev/null >'+ECHO_LOG+' 2>&1 & echo ECHO_PID=$!')
  sdk(d,'live-app','(sleep 2; /usr/bin/dotnet '+REMOTE+'SdbInstall.dll --launch '+APP+'; echo LAUNCH_EXIT=$?) </dev/null >'+LOG+' 2>&1 & echo LAUNCH_PID=$!')
 def mic_log():
@@ -126,8 +133,8 @@ def mic_cleanup():
  d=backup();names=' '.join(MIC_FILES+[REMOTE+n for n in ECHO]+[ECHO_LOG])
  sdk(d,'mic-cleanup','rm -f '+names+'; ls '+names+' 2>&1 | grep -c "No such file"; printf CLEANUP_DONE')
 def main():
- os.umask(0o077);p=argparse.ArgumentParser();p.add_argument('step',choices=['stage','install','result','cleanup','launch','launch-result','restore','mic-stage','mic-capture','mic-log','mic-cleanup','live']);p.add_argument('file',nargs='?',choices=sorted(packages()));p.add_argument('--approved',action='store_true');p.add_argument('--prompt');p.add_argument('--no-stage',action='store_true');p.add_argument('--seconds',type=int)
+ os.umask(0o077);p=argparse.ArgumentParser();p.add_argument('step',choices=['stage','install','result','cleanup','launch','launch-result','restore','mic-stage','mic-capture','mic-log','mic-cleanup','live']);p.add_argument('file',nargs='?',choices=sorted(packages()));p.add_argument('--approved',action='store_true');p.add_argument('--prompt');p.add_argument('--no-stage',action='store_true');p.add_argument('--seconds',type=int);p.add_argument('--assist',action='store_true')
  a=p.parse_args()
  if a.step in ['stage','install','result','cleanup'] and not a.file:p.error('Paketdatei erforderlich')
- {'stage':lambda:stage(a.file),'install':lambda:install(a.file,a.approved),'result':lambda:result(a.file),'cleanup':lambda:cleanup(a.file),'launch':lambda:launch(a.approved),'launch-result':launch_result,'restore':lambda:restore(a.approved),'mic-stage':mic_stage,'mic-capture':lambda:mic_capture(a.approved,a.prompt),'mic-log':mic_log,'mic-cleanup':mic_cleanup,'live':lambda:live(a.approved,a.prompt,a.seconds)}[a.step]()
+ {'stage':lambda:stage(a.file),'install':lambda:install(a.file,a.approved),'result':lambda:result(a.file),'cleanup':lambda:cleanup(a.file),'launch':lambda:launch(a.approved),'launch-result':launch_result,'restore':lambda:restore(a.approved),'mic-stage':mic_stage,'mic-capture':lambda:mic_capture(a.approved,a.prompt),'mic-log':mic_log,'mic-cleanup':mic_cleanup,'live':lambda:live(a.approved,a.prompt,a.seconds,a.assist)}[a.step]()
 if __name__=='__main__':main()
