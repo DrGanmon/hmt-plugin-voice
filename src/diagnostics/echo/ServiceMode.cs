@@ -23,12 +23,15 @@ static class ServicePaths {
 }
 // Duck settings from the setup page; read for every answer so changes apply without a restart.
 static class VoiceSettings {
- public static (bool duck,double ratio) Read(){
+ public static (bool duck,double ratio,double volume) Read(){
   try{
    using var doc=JsonDocument.Parse(File.ReadAllText(ServicePaths.Settings));var r=doc.RootElement;
    bool duck=!r.TryGetProperty("duck",out var d)||d.GetBoolean();double ratio=r.TryGetProperty("duck_ratio",out var q)?q.GetDouble():0.3;
-   if(ratio<0.05||ratio>0.9)ratio=0.3;return (duck,ratio);
-  }catch(Exception){return (true,0.3);}
+   if(ratio<0.05||ratio>0.9)ratio=0.3;
+   // Answer loudness (software gain), default 75 %.
+   double volume=r.TryGetProperty("answer_volume",out var v)?v.GetDouble():0.75;if(volume<0.2||volume>1)volume=0.75;
+   return (duck,ratio,volume);
+  }catch(Exception){return (true,0.3,0.75);}
  }
  // Follow-up listening after an answer: "auto" when the agent asks back, "always" after every answer, "off".
  public static string FollowUp(){
@@ -224,7 +227,7 @@ partial class EchoProbe {
      if(first!=null){
       Console.WriteLine("SERVICE_FIRST_AUDIO parts="+pieces.Count+" ms="+clock.ElapsedMilliseconds);
       var s=VoiceSettings.Read();Show(AssistantIcon.State.Answering);
-      await Task.Run(()=>AnswerAudio.PlayStream(Prepend(first,parts.GetConsumingEnumerable(cancel)),s.duck,s.ratio,cancel));conversationAt=DateTime.UtcNow;
+      await Task.Run(()=>AnswerAudio.PlayStream(Prepend(first,parts.GetConsumingEnumerable(cancel)),s.duck,s.ratio,cancel,s.volume));conversationAt=DateTime.UtcNow;
       // Diagnosis switch set for a test: score the last 60 s once the answer has ended (no audio leaves the TV).
       if(File.Exists(ServicePaths.DiagAuto))try{File.WriteAllText(ServicePaths.DiagRequest,"auto");}catch(Exception){}
      }
