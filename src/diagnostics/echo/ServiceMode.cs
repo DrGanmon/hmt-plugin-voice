@@ -15,6 +15,8 @@ static class ServicePaths {
  public const string Stage="/home/owner/share/tmp/sdk_tools/";
  public const string Stream=Stage+"ht-wake-stream",Hits=Stage+"ht-wake-live-hits.txt",Settings=Stage+"ht-voice-settings.json";
  public const string Status="/tmp/hypertizen-voice-status.json",Stop="/tmp/hypertizen-voice.stop";
+ // Also in sdk_tools: the wake word app may not see the service's /tmp.
+ public const string SharedStop=Stage+"ht-voice.stop";
 }
 // Duck settings from the setup page; read for every answer so changes apply without a restart.
 static class VoiceSettings {
@@ -63,7 +65,7 @@ partial class EchoProbe {
    try{File.WriteAllText(ServicePaths.Status+".tmp",JsonSerializer.Serialize(new{running,pid=Process.GetCurrentProcess().Id,startedUtc=started.ToString("o"),aligned,lagMs,hits,requests,failures,lastError}));File.Move(ServicePaths.Status+".tmp",ServicePaths.Status,true);}catch(Exception){}
   }
   try{
-   try{File.Delete(ServicePaths.Stop);}catch(Exception){}
+   try{File.Delete(ServicePaths.Stop);File.Delete(ServicePaths.SharedStop);}catch(Exception){}
    OpenDevices(ref mic,ref reference,ref changed,1000000);
    HaAssistant assistant=null;
    // A failed preparation (e.g. Home Assistant not yet reachable after boot) is retried on the next hit.
@@ -78,7 +80,7 @@ partial class EchoProbe {
    var clock=Stopwatch.StartNew();var reader=new AlsaReader(mic,reference,clock,(dev,buf,frames)=>(int)snd_pcm_readi(dev,buf,(UIntPtr)frames).ToInt64());reader.Start();
    Console.WriteLine("SERVICE_STARTED assistant="+(assistant!=null));Console.Out.Flush();WriteStatus(true);
    try{
-    while(!File.Exists(ServicePaths.Stop)){
+    while(!File.Exists(ServicePaths.Stop)&&!File.Exists(ServicePaths.SharedStop)){
      bool received=false;
      for(int items=0;items<40&&reader.Items.TryDequeue(out var item);items++){
       int n=item.frames;var mono=EchoDsp.Mono(item.data,n);received=true;

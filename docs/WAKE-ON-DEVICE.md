@@ -542,3 +542,9 @@ Offen: Autostart nach einem echten Kaltstart des TV beobachten; Langzeitstabilit
 ### Gestaltung der Einrichtungsseite
 
 Terminal-Optik auf Wunsch des Nutzers: dunkler Hintergrund, grüne Monospace-Schrift (nur Systemschriften, nichts wird aus dem Internet geladen), Prompt-Überschrift `root@tv:~$ ha-voice --setup` mit blinkendem Cursor (ruht bei „reduzierte Bewegung“), Abschnitte als Terminalfenster (`auth ~/tv-key`, `status ~/assistant`, `config ~/home-assistant`, `service ~/voice`), Statusanzeigen als farbige Zeilen (`[ OK ]`, `[ -- ]`, `[INFO]`, `[FAIL]`), per DOM erzeugt (kein HTML aus Daten). Der TV-Schlüssel steht oben, „Speichern“ im Home-Assistant-Abschnitt. Lokal per Headless-Chromium geprüft; IDs und Logik unverändert.
+
+### Hängende Erkennung nach Dienstneustart (behoben, am Rechner geprüft)
+
+Nach dem Helper-Update und dem Neustart des Sprachdienstes (freigegeben; Aufnahme lief unter derselben PID weiter, neue Seite und `GET /assistant/pipelines` funktionierten – drei Pipelines über das gespeicherte Token) meldete der Helper die Erkennung als inaktiv. Ursache: Die alte App (PID 17826) sah die Stopp-Datei in `/tmp` nicht (Apps haben vermutlich ein eigenes `/tmp`), öffnete die alte FIFO erneut, bevor der neue Dienst sie ersetzte, und blockierte im `open` ohne Schreiber; `was_execute` startet keine zweite Instanz; ein noch frischer Herzschlag täuschte den Helper zunächst.
+
+Korrektur: Test-App 1.1.0 öffnet die FIFO mit `O_NONBLOCK` und wartet per `poll` (1 s), schreibt dabei weiter den Herzschlag, öffnet nach 2 s ohne Daten oder bei Schreiberende neu und endet über die Stopp-Datei in `sdk_tools/ht-voice.stop` (zusätzlich zu `/tmp`). Der Dienst beachtet beide Stopp-Dateien; der Helper schreibt beide und löscht beim Stopp den Herzschlag. Rechner-Test (`--follow-fifo`): Treffer vor und nach dem Ersetzen der FIFO, sauberes Ende über die Stopp-Datei.

@@ -88,7 +88,7 @@ partial class Program {
 #if PACKAGED_TEST
   try{PreparePackage();}catch(Exception e){Console.WriteLine("PACKAGE_INIT_ERROR "+e.Message);return 1;}
   // Voice service stream present: run the persistent detector (no test watchdog, no synthetic probes).
-  if(File.Exists(StreamPath)&&!File.Exists(StopPath)){try{FollowStream();return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
+  if(File.Exists(StreamPath)&&!StopRequested()){try{FollowStream();return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
 #if MINIMAL_TEST
   try{Console.WriteLine("IDENTITY "+File.ReadAllText("/proc/self/attr/current").Trim());Console.WriteLine("PASS minimal package; no bundled native library, no models, no audio devices opened");return 0;}
   catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}
@@ -96,6 +96,7 @@ partial class Program {
 #else
   NativeLibrary.SetDllImportResolver(typeof(Program).Assembly,(name,asm,flags)=>name==Lib?NativeLibrary.Load(NativePath):IntPtr.Zero);
   if(args.Length==3&&args[0]=="--benchmark"){try{Benchmark(args[1],int.Parse(args[2]));return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
+  if(args.Length==2&&args[0]=="--follow-fifo"){FollowStream(args[1]);return 0;}
   if(args.Length==2&&args[0]=="--follow"){try{Follow(args[1],180);return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
   if(args.Length==2&&args[0]=="--mic"){try{ScoreMicrophone(args[1],"file");return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
   if(args.Length==3&&args[0]=="--chain"){try{Chain(args[1],args[2]);return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}

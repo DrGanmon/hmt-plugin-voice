@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 // Streaming openWakeWord feature chain for exact 1280-sample (80 ms) chunks, mirroring openwakeword 0.6.0
 // AudioFeatures._streaming_features and Model.predict. Buffers are bounded to what the chain reads.
 partial class Program {
@@ -139,29 +140,53 @@ partial class Program {
    +" p50_ms="+(times.Count>0?times[times.Count/2]:0).ToString("0.0",ci)+" p95_ms="+(times.Count>0?times[(int)(times.Count*0.95)]:0).ToString("0.0",ci)+" xnnpack="+engine.Xnnpack);
  }
  // Service mode: follows the voice service's FIFO indefinitely, scores every 80 ms, appends hits for the service
- // and writes a heartbeat for the helper. Reopens the FIFO when the service restarts; exits on the stop file.
- const string StreamPath="/home/owner/share/tmp/sdk_tools/ht-wake-stream",HeartbeatPath="/home/owner/share/tmp/sdk_tools/ht-wake-heartbeat.txt",StopPath="/tmp/hypertizen-voice.stop";
- static void FollowStream(){
-  var ci=System.Globalization.CultureInfo.InvariantCulture;var hitsPath=Path.Combine(Path.GetDirectoryName(StreamPath),"ht-wake-live-hits.txt");
+ // and writes a heartbeat for the helper. The FIFO is opened non-blocking and polled with a timeout: a blocking
+ // open on a FIFO whose writer is gone (service restarted with a new FIFO) would hang forever. Exits on the
+ // stop file in sdk_tools (apps may not see the service's /tmp).
+ const string StreamPath="/home/owner/share/tmp/sdk_tools/ht-wake-stream",HeartbeatPath="/home/owner/share/tmp/sdk_tools/ht-wake-heartbeat.txt";
+ static readonly string[] StopPaths={"/home/owner/share/tmp/sdk_tools/ht-voice.stop","/tmp/hypertizen-voice.stop"};
+ [StructLayout(LayoutKind.Sequential)] struct PollFd{public int fd;public short events,revents;}
+ [DllImport("libc.so.6",SetLastError=true)] static extern int open(string path,int flags);
+ [DllImport("libc.so.6",SetLastError=true)] static extern int poll(ref PollFd fds,uint count,int timeoutMs);
+ [DllImport("libc.so.6",SetLastError=true)] static extern int read(int fd,byte[] buffer,int count);
+ [DllImport("libc.so.6")] static extern int close(int fd);
+ const int O_NONBLOCK=0x800,POLLIN=1,POLLERR=8,POLLHUP=16;
+ static bool StopRequested()=>Array.Exists(StopPaths,File.Exists);
+ static void FollowStream(string streamPath=StreamPath){
+  var ci=System.Globalization.CultureInfo.InvariantCulture;var hitsPath=Path.Combine(Path.GetDirectoryName(streamPath),"ht-wake-live-hits.txt");
   using var engine=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");Console.WriteLine("STREAM_FOLLOW xnnpack="+engine.Xnnpack);
-  var heartbeat=Stopwatch.StartNew();long lastBeat=-5000;var bytes=new byte[WakeEngine.Chunk*2];var chunk=new short[WakeEngine.Chunk];double lastHit=-10;long hits=0;
+  var heartbeat=Stopwatch.StartNew();long lastBeat=-5000;var bytes=new byte[WakeEngine.Chunk*2];var incoming=new byte[WakeEngine.Chunk*2];var chunk=new short[WakeEngine.Chunk];double lastHit=-10;long hits=0;
   void Beat(){if(heartbeat.ElapsedMilliseconds-lastBeat<5000)return;lastBeat=heartbeat.ElapsedMilliseconds;try{File.WriteAllText(HeartbeatPath,DateTime.UtcNow.ToString("o",ci)+" chunks="+engine.Chunks+" hits="+hits);}catch(Exception){}}
-  while(!File.Exists(StopPath)){
-   if(!File.Exists(StreamPath)){Beat();System.Threading.Thread.Sleep(1000);continue;}
+  while(!StopRequested()){
+   Beat();
+   int fd=File.Exists(streamPath)?open(streamPath,O_NONBLOCK):-1;
+   if(fd<0){System.Threading.Thread.Sleep(1000);continue;}
+   Console.WriteLine("STREAM_OPENED");int filled=0;bool hadData=false;var idle=Stopwatch.StartNew();
    try{
-    using var fifo=new FileStream(StreamPath,FileMode.Open,FileAccess.Read,FileShare.ReadWrite,4096);Console.WriteLine("STREAM_CONNECTED");
-    int filled=0;
-    while(true){
-     Beat();int n=fifo.Read(bytes,filled,bytes.Length-filled);if(n<=0)break;filled+=n;if(filled<bytes.Length)continue;filled=0;
-     Buffer.BlockCopy(bytes,0,chunk,0,bytes.Length);float score=engine.Process(chunk);double audioS=engine.Chunks*0.08;
-     if(score>=0.7f&&audioS-lastHit>1.0){
-      hits++;lastHit=audioS;Console.WriteLine("STREAM_HIT audio_s="+audioS.ToString("0.00",ci)+" score="+score.ToString("0.000",ci));
-      try{File.AppendAllText(hitsPath,audioS.ToString("0.00",ci)+" "+score.ToString("0.00",ci)+"\n");}catch(Exception e){Console.WriteLine("HITFILE_ERROR "+e.GetType().Name);}
+    while(!StopRequested()){
+     Beat();var p=new PollFd{fd=fd,events=POLLIN};int r=poll(ref p,1,1000);
+     // No data for 2 s means no writer (the service writes every 80 ms): reopen, since a restarted service
+     // replaces the FIFO and an old read end would never see the new writer.
+     if(r<0)break;if(r==0){if(idle.ElapsedMilliseconds>2000)break;continue;}
+     if((p.revents&POLLIN)!=0){
+      int n=read(fd,incoming,bytes.Length-filled);
+      if(n>0){
+       hadData=true;idle.Restart();Buffer.BlockCopy(incoming,0,bytes,filled,n);
+       filled+=n;if(filled<bytes.Length)continue;filled=0;
+       Buffer.BlockCopy(bytes,0,chunk,0,bytes.Length);float score=engine.Process(chunk);double audioS=engine.Chunks*0.08;
+       if(score>=0.7f&&audioS-lastHit>1.0){
+        hits++;lastHit=audioS;Console.WriteLine("STREAM_HIT audio_s="+audioS.ToString("0.00",ci)+" score="+score.ToString("0.000",ci));
+        try{File.AppendAllText(hitsPath,audioS.ToString("0.00",ci)+" "+score.ToString("0.00",ci)+"\n");}catch(Exception e){Console.WriteLine("HITFILE_ERROR "+e.GetType().Name);}
+       }
+       continue;
+      }
+      if(n==0)break; // writer closed: reopen (a restarted service creates a new FIFO)
      }
+     if((p.revents&(POLLHUP|POLLERR))!=0&&hadData)break;
+     if((p.revents&(POLLHUP|POLLERR))!=0){if(idle.ElapsedMilliseconds>2000)break;System.Threading.Thread.Sleep(200);}
     }
-    Console.WriteLine("STREAM_ENDED");
-   }catch(IOException e){Console.WriteLine("STREAM_ERROR "+e.GetType().Name);}
-   System.Threading.Thread.Sleep(1000);
+   }finally{close(fd);}
+   Console.WriteLine("STREAM_REOPEN");System.Threading.Thread.Sleep(500);
   }
   Console.WriteLine("STREAM_STOP chunks="+engine.Chunks+" hits="+hits);
  }
