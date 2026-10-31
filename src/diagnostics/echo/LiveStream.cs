@@ -32,6 +32,20 @@ sealed class SampleQueue {
  public bool Take(short[] o){if(count<o.Length)return false;for(int i=0;i<o.Length;i++)o[i]=data[(head+i)%data.Length];Drop(o.Length);return true;}
 }
 partial class EchoProbe {
+ // Listening -> thinking -> answering (with ducking) or error, shown with the overlay symbol. One request per run.
+ static System.Threading.Tasks.Task StartAssistant(HaAssistant assistant){
+  assistant.BeginSpeech();GuidedOverlay.ShowState(AssistantIcon.State.Listening);Console.WriteLine("ASSISTANT_LISTENING");
+  return System.Threading.Tasks.Task.Run(async()=>{
+   try{
+    using var cancel=new System.Threading.CancellationTokenSource(40000);var clock=Stopwatch.StartNew();
+    var r=await assistant.Run(()=>GuidedOverlay.ShowState(AssistantIcon.State.Thinking),cancel.Token);
+    Console.WriteLine("ASSISTANT_RESULT text_chars="+(r.Text??"").Length+" answer_chars="+(r.Speech??"").Length+" ms="+clock.ElapsedMilliseconds);
+    Console.WriteLine("HA_TEXT "+r.Text);Console.WriteLine("HA_ANSWER "+r.Speech);Console.Out.Flush();
+    if(r.Pcm!=null){GuidedOverlay.ShowState(AssistantIcon.State.Answering);AnswerAudio.Play(r.Pcm,true);Console.WriteLine("ASSISTANT_SPOKEN ms="+clock.ElapsedMilliseconds);}
+    GuidedOverlay.ShowState(AssistantIcon.State.Hidden);
+   }catch(Exception e){Console.WriteLine("ASSISTANT_ERROR "+e.GetType().Name+" "+e.Message);GuidedOverlay.ShowState(AssistantIcon.State.Error);Thread.Sleep(3000);GuidedOverlay.ShowState(AssistantIcon.State.Hidden);}
+  });
+ }
  static System.Threading.Tasks.Task StartUpload(short[] raw,short[] clean,int count){
   Console.WriteLine("HANDOFF_UPLOAD seconds="+(count/16000.0).ToString("0.0",CultureInfo.InvariantCulture));
   return System.Threading.Tasks.Task.Run(()=>{try{AssistUpload.Send(raw,0,clean,0,count);}catch(Exception e){Console.WriteLine("HANDOFF_ERROR "+e.GetType().Name);}finally{Array.Clear(raw,0,raw.Length);Array.Clear(clean,0,clean.Length);}});
@@ -46,6 +60,10 @@ partial class EchoProbe {
    // receiver (HT_ASSIST_URL), on a background task so the capture loop never blocks.
    bool handoff=Environment.GetEnvironmentVariable("HT_ASSIST_URL")!=null,collecting=false;int collected=0;
    short[] handRaw=handoff?new short[16000*8]:null,handClean=handoff?new short[16000*8]:null;System.Threading.Tasks.Task upload=null;
+   // Direct Home Assistant request after the first hit when the helper setup page stored a token and pipeline.
+   HaAssistant assistant=null;System.Threading.Tasks.Task assistantTask=null;
+   if(!handoff){try{assistant=HaAssistant.TryLoad();}catch(Exception e){Console.WriteLine("ASSISTANT_CONFIG_ERROR "+e.GetType().Name);}}
+   Console.WriteLine("ASSISTANT_CONFIGURED "+(assistant!=null));
    output=new FileStream(LivePlan.OutputPath,FileMode.Create,FileAccess.Write,FileShare.Read);Check(chmod(LivePlan.OutputPath,0x1a4),"chmod");
    var chunk=new short[4800*2];var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new List<short>();var calibRef=new List<short>();
    using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();
@@ -85,7 +103,7 @@ partial class EchoProbe {
      aligned=true;Console.WriteLine("LIVE_ALIGNED track_start_ms="+trackStartMs+" lag_ms="+(r.lag<0?"none":r.lag.ToString(CultureInfo.InvariantCulture))+" correlation="+r.correlation.ToString("0.00",CultureInfo.InvariantCulture)+" at_ms="+clock.ElapsedMilliseconds);
     }
     if(aligned)while(micQ.Count>=160&&refQ.Count>=160){
-     micQ.Take(a);refQ.Take(b);echo.Run(a,b,c);Buffer.BlockCopy(c,0,bytes,0,320);output.Write(bytes,0,320);written+=160;
+     micQ.Take(a);refQ.Take(b);echo.Run(a,b,c);Buffer.BlockCopy(c,0,bytes,0,320);output.Write(bytes,0,320);written+=160;assistant?.Feed(c);
      if(collecting){Array.Copy(a,0,handRaw,collected,160);Array.Copy(c,0,handClean,collected,160);collected+=160;
       if(collected==handRaw.Length){collecting=false;upload=StartUpload(handRaw,handClean,collected);}}
     }
@@ -99,6 +117,7 @@ partial class EchoProbe {
        for(;shownHits<lines.Length&&shownHits<50;shownHits++){
         var parts=lines[shownHits].Split(' ');if(parts.Length!=2)continue;
         bool listen=handoff&&!collecting&&upload==null&&collected==0;if(listen){collecting=true;Console.WriteLine("HANDOFF_COLLECTING seconds=8");}
+        if(assistant!=null&&assistantTask==null){listen=true;assistantTask=StartAssistant(assistant);}
         GuidedOverlay.ShowHit(parts[1],listen);Console.WriteLine("OVERLAY_HIT audio_s="+parts[0]+" score="+parts[1]+" at_ms="+clock.ElapsedMilliseconds);
        }
       }
@@ -110,6 +129,7 @@ partial class EchoProbe {
    if(collecting){collecting=false;if(collected>=16000*7)upload=StartUpload(handRaw,handClean,collected);else Console.WriteLine("HANDOFF_SKIPPED collected_s="+(collected/16000.0).ToString("0.0",CultureInfo.InvariantCulture));}
    snd_pcm_close(mic);mic=IntPtr.Zero;snd_pcm_close(reference);reference=IntPtr.Zero;Check(setegid(original),"restore group");changed=false;
    if(upload!=null&&!upload.Wait(15000))Console.WriteLine("HANDOFF_TIMEOUT");
+   assistant?.Finish();if(assistantTask!=null&&!assistantTask.Wait(45000))Console.WriteLine("ASSISTANT_TIMEOUT");
    Console.WriteLine("LIVE_CLOSED group_restored=True written_s="+(written/16000.0).ToString("0.00",CultureInfo.InvariantCulture));return 0;
   }catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}
   finally{output?.Dispose();if(mic!=IntPtr.Zero)snd_pcm_close(mic);if(reference!=IntPtr.Zero)snd_pcm_close(reference);if(changed)setegid(original);}

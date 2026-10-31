@@ -9,6 +9,13 @@ internal static class GuidedOverlay {
     private delegate int EcoreTaskCallback(IntPtr data);
     private static readonly EcoreTaskCallback QuitCallback = QuitMainLoop;
     private static readonly EcoreTaskCallback RestoreCallback = RestoreState;
+    private static readonly EcoreTaskCallback IconCallback = IconTick;
+    // Assistant status symbol (listening/thinking/answering/error) bottom right, animated on the main loop.
+    static AssistantIcon icon;static readonly System.Diagnostics.Stopwatch iconClock=System.Diagnostics.Stopwatch.StartNew();
+    private static int IconTick(IntPtr data){icon?.Tick(iconClock.Elapsed.TotalSeconds);return 1;}
+    public static void ShowState(AssistantIcon.State state){
+        Queue.Enqueue(()=>{icon?.Set(state,iconClock.Elapsed.TotalSeconds);});ecore_main_loop_thread_safe_call_async(DispatchCallback,IntPtr.Zero);
+    }
     [DllImport("libelementary.so.1", CallingConvention = CallingConvention.Cdecl)]
     private static extern int elm_init(int argc, IntPtr argv);
 
@@ -97,6 +104,7 @@ internal static class GuidedOverlay {
             var canvas=evas_object_evas_get(window);if(canvas==IntPtr.Zero)throw new Exception("overlay canvas");
             box=evas_object_rectangle_add(canvas);evas_object_move(box,1010,70);evas_object_resize(box,830,155);evas_object_pass_events_set(box,1);evas_object_show(box);
             title=Text(canvas,1040,95,34);subtitle=Text(canvas,1040,155,22);Set(-1);
+            icon=new AssistantIcon(canvas,1770,930,46);ecore_timer_add(1.0/30,IconCallback,IntPtr.Zero);
             evas_object_pass_events_set(window,1);evas_object_show(window);
             new Thread(()=>{
                 try{result=capture(Cue);}catch(Exception e){Console.WriteLine("GUIDED_ERROR "+e.GetType().Name);result=1;}

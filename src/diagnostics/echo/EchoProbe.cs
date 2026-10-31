@@ -17,9 +17,10 @@ partial class EchoProbe {
  [DllImport("libc.so.6",SetLastError=true)] static extern int chmod(string path,uint mode);
  static void Check(int code,string action){if(code<0)throw new Exception(action+" "+code);}
  static int Main(string[] args){
-  if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();LivePlan.SelfTest();return 0;}
+  if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();LivePlan.SelfTest();HaAssistant.SelfTest();return 0;}
+  if(args.Length==4&&args[0]=="--ha-host-test")return HaAssistant.HostTest(args[1],args[2],args[3]);
   if(args.Length==1&&args[0]=="--live"){
-   new Thread(()=>{Thread.Sleep(LivePlan.DurationMs+40000);Environment.Exit(124);}){IsBackground=true}.Start();
+   new Thread(()=>{Thread.Sleep(LivePlan.DurationMs+90000);Environment.Exit(124);}){IsBackground=true}.Start();
    return GuidedOverlay.Run(Live);
   }
   if(args.Length!=1||(args[0]!="--capture"&&args[0]!="--guided"))return 2;
