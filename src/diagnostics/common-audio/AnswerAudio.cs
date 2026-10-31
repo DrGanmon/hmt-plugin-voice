@@ -25,7 +25,7 @@ static class AnswerAudio {
  static readonly FocusChanged OnFocus=(i,m,s,r,b,e,u)=>{};
  static readonly DuckingChanged OnDucking=(d,isDucked,u)=>Console.WriteLine("DUCKING_STATE ducked="+isDucked);
  const int AudioChannelMono=0x80,AudioSampleS16Le=0x71,StreamMedia=0,StreamVoiceInformation=5;
- public static void Play(byte[] data,bool duck=false,double ratio=0.3){
+ public static void Play(byte[] data,bool duck=false,double ratio=0.3,System.Threading.CancellationToken cancel=default){
   if(ratio<0||ratio>=1)throw new ArgumentOutOfRangeException(nameof(ratio));
   if(data==null||data.Length==0||data.Length>16000*2*30)throw new Exception("answer size");
   IntPtr output=IntPtr.Zero,info=IntPtr.Zero,ducking=IntPtr.Zero;bool prepared=false,ducked=false;var timer=Stopwatch.StartNew();
@@ -40,11 +40,12 @@ static class AnswerAudio {
    if(duck){rc=sound_manager_activate_ducking(ducking,500,ratio);Console.WriteLine("DUCKING_ACTIVATE rc="+rc);if(rc!=0)throw new Exception("activate_ducking "+rc);ducked=true;System.Threading.Thread.Sleep(600);}
    Console.WriteLine("PLAY_STARTED seconds="+(data.Length/32000.0).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture));
    var block=new byte[3200];
-   for(int at=0;at<data.Length;at+=block.Length){
+   // Cancellable between 100 ms blocks ("Okay Nabu, stop"); ducking is lifted in finally either way.
+   for(int at=0;at<data.Length&&!cancel.IsCancellationRequested;at+=block.Length){
     int n=Math.Min(block.Length,data.Length-at);if(n<block.Length)Array.Clear(block,0,block.Length);Buffer.BlockCopy(data,at,block,0,n);
     int written=audio_out_write(output,block,(uint)block.Length);if(written<0)throw new Exception("audio_out_write "+written);
    }
-   System.Threading.Thread.Sleep(300);
+   if(!cancel.IsCancellationRequested)System.Threading.Thread.Sleep(300);else Console.WriteLine("PLAY_CANCELLED");
    Console.WriteLine("PLAY_DONE wall_ms="+timer.ElapsedMilliseconds);
   }finally{
    if(ducked){Console.WriteLine("DUCKING_DEACTIVATE rc="+sound_manager_deactivate_ducking(ducking));System.Threading.Thread.Sleep(600);}

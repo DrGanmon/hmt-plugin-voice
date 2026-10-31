@@ -16,8 +16,18 @@ sealed class HaAssistant {
  public const string ConfigPath="/home/owner/share/tmp/sdk_tools/ht-assistant.json";
  const int MaxSpeechSamples=16000*8,FrameSamples=1600;
  readonly string baseUrl,token,pipeline;string connectBase,ttsEngine,ttsLanguage,ttsVoice;bool prepared;
- BlockingCollection<byte[]> audio=new BlockingCollection<byte[]>(200);
- readonly byte[] frame=new byte[FrameSamples*2];int framed,fed;volatile bool accepting;
+ // One speech queue per request, so a cancelled request can never close the queue of the next one.
+ sealed class SpeechSink{
+  public readonly BlockingCollection<byte[]> Queue=new BlockingCollection<byte[]>(200);readonly byte[] frame=new byte[FrameSamples*2];int framed,fed;public volatile bool Accepting;
+  public void Feed(short[] block){
+   if(!Accepting)return;
+   Buffer.BlockCopy(block,0,frame,framed*2,block.Length*2);framed+=block.Length;fed+=block.Length;
+   if(framed==FrameSamples){Queue.TryAdd((byte[])frame.Clone());framed=0;}
+   if(fed>=MaxSpeechSamples)End();
+  }
+  public void End(){Accepting=false;lock(Queue){if(!Queue.IsAddingCompleted)Queue.CompleteAdding();}}
+ }
+ volatile SpeechSink sink=new SpeechSink();
  HaAssistant(string baseUrl,string token,string pipeline){this.baseUrl=baseUrl;this.token=token;this.pipeline=pipeline;}
  // Host test: same client with values from the environment (token never on the command line).
  public static int HostTest(string pcmPath,string pipelineId,string answerPath){
@@ -28,6 +38,18 @@ sealed class HaAssistant {
   a.Finish();var r=run.GetAwaiter().GetResult();
   Console.WriteLine("HOST_TEXT "+r.Text);Console.WriteLine("HOST_ANSWER "+r.Speech);
   if(r.Pcm!=null){File.WriteAllBytes(answerPath,r.Pcm);Console.WriteLine("HOST_ANSWER_AUDIO seconds="+(r.Pcm.Length/32000.0).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture));}
+  return 0;
+ }
+ // Host test of the service flow: recognise, check stop words, ask, then a second question in the same conversation.
+ public static int HostConversationTest(string pcmPath,string pipelineId,string followUp){
+  var a=new HaAssistant(Environment.GetEnvironmentVariable("HT_HA_URL"),Environment.GetEnvironmentVariable("HT_HA_TOKEN"),pipelineId);a.Prepare();
+  var pcm=File.ReadAllBytes(pcmPath);var block=new short[160];a.Reset();a.BeginSpeech();var cancel=new CancellationTokenSource(40000).Token;
+  var recognise=a.RecognizeAsync(()=>{},cancel);
+  for(int at=0;at+320<=pcm.Length;at+=320){Buffer.BlockCopy(pcm,at,block,0,320);a.Feed(block);if(at%3200==0)Thread.Sleep(5);}
+  a.Finish();var text=recognise.GetAwaiter().GetResult();Console.WriteLine("HOST_TEXT "+text+" stop="+IsStop(text));
+  var first=a.AskAsync(text,null,cancel).GetAwaiter().GetResult();Console.WriteLine("HOST_ANSWER "+first.Speech+" | conversation="+(first.ConversationId!=null)+" continue="+first.Continue);
+  var second=a.AskAsync(followUp,first.ConversationId,cancel).GetAwaiter().GetResult();Console.WriteLine("HOST_FOLLOW_UP "+second.Speech+" | same_conversation="+(second.ConversationId==first.ConversationId));
+  var audio=a.SpeakAsync(second.Speech,cancel).GetAwaiter().GetResult();Console.WriteLine("HOST_AUDIO seconds="+((audio?.Length??0)/32000.0).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture));
   return 0;
  }
  public static HaAssistant TryLoad(){
@@ -74,20 +96,15 @@ sealed class HaAssistant {
  }
  public bool Prepared=>prepared;
  // Fresh speech queue for the next request (service mode handles many requests with one instance).
- public void Reset(){accepting=false;framed=0;fed=0;audio=new BlockingCollection<byte[]>(200);}
- public void BeginSpeech(){accepting=true;}
+ public void Reset(){sink=new SpeechSink();}
+ public void BeginSpeech(){sink.Accepting=true;}
  // Called from the capture loop with 160-sample AEC blocks; never blocks (drops if HA is too slow).
- public void Feed(short[] block){
-  if(!accepting)return;
-  Buffer.BlockCopy(block,0,frame,framed*2,block.Length*2);framed+=block.Length;fed+=block.Length;
-  if(framed==FrameSamples){audio.TryAdd((byte[])frame.Clone());framed=0;}
-  if(fed>=MaxSpeechSamples)EndSpeech();
- }
- void EndSpeech(){accepting=false;if(!audio.IsAddingCompleted)audio.CompleteAdding();}
+ public void Feed(short[] block)=>sink.Feed(block);
+ void EndSpeech()=>sink.End();
  public void Finish()=>EndSpeech();
  public sealed class Result{public string Text,Speech;public byte[] Pcm;}
  public async Task<Result> Run(Action thinking,CancellationToken cancel){
-  if(!prepared)throw new Exception("assistant not prepared");
+  if(!prepared)throw new Exception("assistant not prepared");var mine=sink;
   var result=new Result();
   await Session(async(send,receive)=>{
    await send(new{id=2,type="assist_pipeline/run",start_stage="stt",end_stage="intent",pipeline=pipeline,input=new{sample_rate=16000},timeout=30});
@@ -100,12 +117,12 @@ sealed class HaAssistant {
     if(kind=="run-start"){
      byte handler=(byte)data.GetProperty("runner_data").GetProperty("stt_binary_handler_id").GetInt32();
      sender=Task.Run(async()=>{
-      foreach(var chunk in audio.GetConsumingEnumerable(cancel)){var msg=new byte[chunk.Length+1];msg[0]=handler;Buffer.BlockCopy(chunk,0,msg,1,chunk.Length);await sendBinary(msg);}
+      foreach(var chunk in mine.Queue.GetConsumingEnumerable(cancel)){var msg=new byte[chunk.Length+1];msg[0]=handler;Buffer.BlockCopy(chunk,0,msg,1,chunk.Length);await sendBinary(msg);}
       await sendBinary(new[]{handler});
      });
     }
-    else if(kind=="stt-vad-end"){EndSpeech();thinking();}
-    else if(kind=="stt-end"){EndSpeech();thinking();result.Text=data.GetProperty("stt_output").GetProperty("text").GetString();}
+    else if(kind=="stt-vad-end"){mine.End();thinking();}
+    else if(kind=="stt-end"){mine.End();thinking();result.Text=data.GetProperty("stt_output").GetProperty("text").GetString();}
     else if(kind=="intent-end"){
      var speech=data.GetProperty("intent_output").GetProperty("response").GetProperty("speech");
      result.Speech=speech.TryGetProperty("plain",out var plain)?plain.GetProperty("speech").GetString():"";
@@ -113,10 +130,78 @@ sealed class HaAssistant {
     else if(kind=="error")throw new Exception("HA "+Str(data,"code")+": "+Str(data,"message"));
     else if(kind=="run-end")break;
    }
-   EndSpeech();if(sender!=null)await sender;return 0;
+   mine.End();if(sender!=null)await sender;return 0;
   },cancel,ws=>binarySocket=ws);
   if(!string.IsNullOrWhiteSpace(result.Speech)&&!string.IsNullOrEmpty(ttsEngine))result.Pcm=await Speak(ttsEngine,ttsLanguage,ttsVoice,result.Speech,cancel);
   return result;
+ }
+ // Service mode splits a request: speech recognition only (so "stop" can be handled locally and never reaches the
+ // agent), then the conversation agent with the recognised text and the previous conversation id.
+ public async Task<string> RecognizeAsync(Action thinking,CancellationToken cancel){
+  if(!prepared)throw new Exception("assistant not prepared");var mine=sink;
+  string text=null;
+  await Session(async(send,receive)=>{
+   await send(new{id=2,type="assist_pipeline/run",start_stage="stt",end_stage="stt",pipeline=pipeline,input=new{sample_rate=16000},timeout=30});
+   Task sender=null;
+   try{
+    while(true){
+     var m=await receive();if(m.GetProperty("id").GetInt32()!=2)continue;
+     if(m.GetProperty("type").GetString()=="result"){if(!m.GetProperty("success").GetBoolean())throw new Exception("pipeline run rejected");continue;}
+     var ev=m.GetProperty("event");string kind=ev.GetProperty("type").GetString();var data=ev.TryGetProperty("data",out var d)?d:default;
+     Console.WriteLine("HA_EVENT "+kind);Console.Out.Flush();
+     if(kind=="run-start"){
+      byte handler=(byte)data.GetProperty("runner_data").GetProperty("stt_binary_handler_id").GetInt32();
+      sender=Task.Run(async()=>{
+       foreach(var chunk in mine.Queue.GetConsumingEnumerable(cancel)){var msg=new byte[chunk.Length+1];msg[0]=handler;Buffer.BlockCopy(chunk,0,msg,1,chunk.Length);await sendBinary(msg);}
+       await sendBinary(new[]{handler});
+      });
+     }
+     else if(kind=="stt-vad-end"){mine.End();thinking();}
+     else if(kind=="stt-end"){mine.End();text=data.GetProperty("stt_output").GetProperty("text").GetString();}
+     // Nothing said (e.g. an unanswered follow-up window): not an error for the user.
+     else if(kind=="error"&&Str(data,"code")=="stt-no-text-recognized"){mine.End();text="";}
+     else if(kind=="error")throw new Exception("HA "+Str(data,"code")+": "+Str(data,"message"));
+     else if(kind=="run-end")break;
+    }
+   }finally{mine.End();}
+   if(sender!=null)try{await sender;}catch(OperationCanceledException){}
+   return 0;
+  },cancel,ws=>binarySocket=ws);
+  return (text??"").Trim();
+ }
+ public sealed class Reply{public string Speech,ConversationId;public bool Continue;}
+ public async Task<Reply> AskAsync(string text,string conversationId,CancellationToken cancel){
+  var reply=new Reply();
+  await Session(async(send,receive)=>{
+   var run=new System.Collections.Generic.Dictionary<string,object>{{"id",3},{"type","assist_pipeline/run"},{"start_stage","intent"},{"end_stage","intent"},{"pipeline",pipeline},{"input",new{text}},{"timeout",30}};
+   if(!string.IsNullOrEmpty(conversationId))run["conversation_id"]=conversationId;
+   await send(run);
+   while(true){
+    var m=await receive();if(m.GetProperty("id").GetInt32()!=3)continue;
+    if(m.GetProperty("type").GetString()=="result"){if(!m.GetProperty("success").GetBoolean())throw new Exception("pipeline run rejected");continue;}
+    var ev=m.GetProperty("event");string kind=ev.GetProperty("type").GetString();var data=ev.TryGetProperty("data",out var d)?d:default;
+    if(kind!="intent-progress"){Console.WriteLine("HA_EVENT "+kind);Console.Out.Flush();}
+    if(kind=="intent-end"){
+     var output=data.GetProperty("intent_output");var speech=output.GetProperty("response").GetProperty("speech");
+     reply.Speech=speech.TryGetProperty("plain",out var plain)?plain.GetProperty("speech").GetString():"";
+     reply.ConversationId=Str(output,"conversation_id");
+     reply.Continue=output.TryGetProperty("continue_conversation",out var c)&&c.ValueKind==JsonValueKind.True;
+    }
+    else if(kind=="error")throw new Exception("HA "+Str(data,"code")+": "+Str(data,"message"));
+    else if(kind=="run-end")break;
+   }
+   return 0;
+  },cancel);
+  return reply;
+ }
+ public Task<byte[]> SpeakAsync(string message,CancellationToken cancel)=>string.IsNullOrWhiteSpace(message)||string.IsNullOrEmpty(ttsEngine)?Task.FromResult<byte[]>(null):Speak(ttsEngine,ttsLanguage,ttsVoice,message,cancel);
+ // Local stop words after the wake word; matched on the recognised text only, never sent to the agent.
+ static readonly string[] StopWords={"stop","stopp","halt","abbrechen","abbruch","ruhe","aufhören","hör auf","sei still","schluss","stopp bitte","stop bitte","bitte stopp","bitte stop","still","pause"};
+ public static bool IsStop(string text){
+  var t=Regex.Replace((text??"").ToLowerInvariant(),@"[^\p{L}\p{N} ]"," ");
+  t=Regex.Replace(t,@"\s+"," ").Trim();
+  t=Regex.Replace(t,@"^(okay|ok|o k|hey)?\s*(nabu|naboo|nabo)?\s*","").Trim();
+  return Array.IndexOf(StopWords,t)>=0;
  }
  ClientWebSocket binarySocket;
  Task sendBinary(byte[] msg)=>binarySocket.SendAsync(msg,WebSocketMessageType.Binary,true,CancellationToken.None);
@@ -153,7 +238,9 @@ sealed class HaAssistant {
   var o=WavPcm(wav);if(o.Length!=4||o[0]!=1||o[2]!=2)throw new Exception("wav parse");
   BitConverter.GetBytes(-1).CopyTo(wav,40);o=WavPcm(wav);if(o.Length!=4)throw new Exception("streamed wav parse");BitConverter.GetBytes(pcm.Length).CopyTo(wav,40);
   BitConverter.GetBytes(22050).CopyTo(wav,24);try{WavPcm(wav);throw new InvalidOperationException();}catch(InvalidOperationException){throw new Exception("accepted 22050 Hz");}catch(Exception){}
-  var h=new HaAssistant("http://x","t","p");h.BeginSpeech();var b=new short[160];for(int i=0;i<MaxSpeechSamples/160;i++)h.Feed(b);if(h.accepting||h.audio.Count!=MaxSpeechSamples/FrameSamples)throw new Exception("speech bound");
-  Console.WriteLine("PASS assistant client: WAV parsing and 8 s speech bound");
+  var h=new HaAssistant("http://x","t","p");h.BeginSpeech();var b=new short[160];for(int i=0;i<MaxSpeechSamples/160;i++)h.Feed(b);if(h.sink.Accepting||h.sink.Queue.Count!=MaxSpeechSamples/FrameSamples)throw new Exception("speech bound");
+  foreach(var t in new[]{" Stopp.","Okay Nabu, stop!","ok nabu stopp","Hör auf","Halt!","sei still"})if(!IsStop(t))throw new Exception("stop not recognised: "+t);
+  foreach(var t in new[]{"Wie spät ist es?","Stoppuhr starten","Wohnzimmer Licht aus","",null})if(IsStop(t))throw new Exception("false stop: "+t);
+  Console.WriteLine("PASS assistant client: WAV parsing, 8 s speech bound, local stop words");
  }
 }

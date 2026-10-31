@@ -25,6 +25,11 @@ static class VoiceSettings {
    if(ratio<0.05||ratio>0.9)ratio=0.3;return (duck,ratio);
   }catch(Exception){return (true,0.3);}
  }
+ // Follow-up listening after an answer: "auto" when the agent asks back, "always" after every answer, "off".
+ public static string FollowUp(){
+  try{using var doc=JsonDocument.Parse(File.ReadAllText(ServicePaths.Settings));if(doc.RootElement.TryGetProperty("follow_up",out var f)){var v=f.GetString();if(v=="auto"||v=="always"||v=="off")return v;}}catch(Exception){}
+  return "auto";
+ }
 }
 // Writes 80 ms blocks to the FIFO on its own thread. Opening blocks until the reader (wake word app) is there;
 // while nobody reads, the oldest blocks are dropped so the capture never waits.
@@ -67,8 +72,8 @@ partial class EchoProbe {
    var fifo=new FifoWriter();if(File.Exists(ServicePaths.Hits))File.Delete(ServicePaths.Hits);
    var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new System.Collections.Generic.List<short>();var calibRef=new System.Collections.Generic.List<short>();
    using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();
-   var a=new short[160];var b=new short[160];var c=new short[160];var block=new byte[2560];int blockFill=0;long totalMic=0,totalRef=0,lastHitPoll=0,lastStatus=0,quietUntil=0;
-   Task<(int shift,double lag,double correlation)> alignTask=null;Task assistantTask=null;
+   var a=new short[160];var b=new short[160];var c=new short[160];var block=new byte[2560];int blockFill=0;long totalMic=0,totalRef=0,lastHitPoll=0,lastStatus=0;
+   Task<(int shift,double lag,double correlation)> alignTask=null;Task assistantTask=null;CancellationTokenSource conversation=null;
    Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");
    var clock=Stopwatch.StartNew();var reader=new AlsaReader(mic,reference,clock,(dev,buf,frames)=>(int)snd_pcm_readi(dev,buf,(UIntPtr)frames).ToInt64());reader.Start();
    Console.WriteLine("SERVICE_STARTED assistant="+(assistant!=null));Console.Out.Flush();WriteStatus(true);
@@ -108,11 +113,12 @@ partial class EchoProbe {
         var taking=ServicePaths.Hits+".taking";File.Move(ServicePaths.Hits,taking,true);var lines=File.ReadAllLines(taking);File.Delete(taking);
         foreach(var line in lines){
          var parts=line.Split(' ');if(parts.Length!=2)continue;hits++;
+         // A hit during listening, thinking or an answer interrupts it ("Okay Nabu, stop" or a new question);
+         // the echo canceller keeps our own answer out of the microphone signal.
          bool busy=assistantTask!=null&&!assistantTask.IsCompleted;
-         // Ignore hits while a request runs or shortly after our own answer (self-trigger protection).
-         if(busy||now<quietUntil){Console.WriteLine("SERVICE_HIT_IGNORED score="+parts[1]);continue;}
-         Console.WriteLine("SERVICE_HIT score="+parts[1]);
-         if(assistant!=null){requests++;assistantTask=ServiceRequest(assistant,()=>Interlocked.Exchange(ref quietUntil,clock.ElapsedMilliseconds+1500),e=>{Interlocked.Increment(ref failures);lastError=e;});}
+         Console.WriteLine((busy?"SERVICE_INTERRUPT":"SERVICE_HIT")+" score="+parts[1]);
+         if(busy)conversation?.Cancel();
+         if(assistant!=null){requests++;conversation=new CancellationTokenSource();assistantTask=Conversation(assistant,assistantTask,conversation.Token,e=>{Interlocked.Increment(ref failures);lastError=e;});}
          else{GuidedOverlay.ShowState(AssistantIcon.State.Listening);Task.Delay(1500).ContinueWith(_=>GuidedOverlay.ShowState(AssistantIcon.State.Hidden));}
         }
        }
@@ -129,19 +135,37 @@ partial class EchoProbe {
   }catch(Exception e){lastError=e.Message;Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);WriteStatus(false);return 1;}
   finally{if(mic!=IntPtr.Zero)snd_pcm_close(mic);if(reference!=IntPtr.Zero)snd_pcm_close(reference);if(changed)setegid(original);}
  }
- // One request: listening -> thinking -> answering (ducked as configured) or error. HaAssistant is reused, so it
- // gets a fresh speech queue for every request.
- static Task ServiceRequest(HaAssistant assistant,Action answered,Action<string> failed){
-  assistant.Reset();assistant.BeginSpeech();GuidedOverlay.ShowState(AssistantIcon.State.Listening);
-  return Task.Run(async()=>{
-   try{
-    if(!assistant.Prepared){assistant.Prepare();Console.WriteLine("ASSISTANT_PREPARED late");}
-    using var cancel=new CancellationTokenSource(40000);var clock=Stopwatch.StartNew();
-    var r=await assistant.Run(()=>GuidedOverlay.ShowState(AssistantIcon.State.Thinking),cancel.Token);
-    Console.WriteLine("SERVICE_RESULT text_chars="+(r.Text??"").Length+" answer_chars="+(r.Speech??"").Length+" ms="+clock.ElapsedMilliseconds);
-    if(r.Pcm!=null){var s=VoiceSettings.Read();GuidedOverlay.ShowState(AssistantIcon.State.Answering);AnswerAudio.Play(r.Pcm,s.duck,s.ratio);}
-    answered();GuidedOverlay.ShowState(AssistantIcon.State.Hidden);
-   }catch(Exception e){assistant.Finish();failed(e.Message);Console.WriteLine("SERVICE_REQUEST_ERROR "+e.GetType().Name+" "+e.Message);GuidedOverlay.ShowState(AssistantIcon.State.Error);await Task.Delay(3000);GuidedOverlay.ShowState(AssistantIcon.State.Hidden);answered();}
-  });
+ // One conversation after a hit: recognise speech (stop words end it locally), ask the agent with the previous
+ // conversation id (kept 5 minutes), speak the answer (ducked as configured) and optionally listen for a
+ // follow-up without the wake word. Cancelled by the next hit; a cancelled conversation leaves the symbol alone.
+ static string conversationId;static DateTime conversationAt;
+ static async Task Conversation(HaAssistant assistant,Task previous,CancellationToken cancel,Action<string> failed){
+  if(previous!=null)await Task.WhenAny(previous,Task.Delay(3000));
+  void Show(AssistantIcon.State s){if(!cancel.IsCancellationRequested)GuidedOverlay.ShowState(s);}
+  try{
+   for(int turn=0;turn<5&&!cancel.IsCancellationRequested;turn++){
+    assistant.Reset();assistant.BeginSpeech();Show(AssistantIcon.State.Listening);
+    if(!assistant.Prepared){await Task.Run(assistant.Prepare);Console.WriteLine("ASSISTANT_PREPARED late");}
+    using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);limit.CancelAfter(40000);var clock=Stopwatch.StartNew();
+    var text=await assistant.RecognizeAsync(()=>Show(AssistantIcon.State.Thinking),limit.Token);
+    Console.WriteLine("SERVICE_TEXT chars="+text.Length+" turn="+turn);
+    if(text.Length==0){Console.WriteLine("SERVICE_NO_SPEECH");Show(AssistantIcon.State.Hidden);return;}
+    if(HaAssistant.IsStop(text)){Console.WriteLine("SERVICE_STOP_WORD");Show(AssistantIcon.State.Hidden);return;}
+    Show(AssistantIcon.State.Thinking);
+    var reply=await assistant.AskAsync(text,(DateTime.UtcNow-conversationAt).TotalMinutes<5?conversationId:null,limit.Token);
+    if(!string.IsNullOrEmpty(reply.ConversationId)){conversationId=reply.ConversationId;conversationAt=DateTime.UtcNow;}
+    var pcm=await assistant.SpeakAsync(reply.Speech,limit.Token);
+    Console.WriteLine("SERVICE_RESULT answer_chars="+(reply.Speech??"").Length+" continue="+reply.Continue+" ms="+clock.ElapsedMilliseconds);
+    if(pcm!=null&&!cancel.IsCancellationRequested){var s=VoiceSettings.Read();Show(AssistantIcon.State.Answering);await Task.Run(()=>AnswerAudio.Play(pcm,s.duck,s.ratio,cancel));conversationAt=DateTime.UtcNow;}
+    var mode=VoiceSettings.FollowUp();
+    if(cancel.IsCancellationRequested||!(mode=="always"||mode=="auto"&&reply.Continue)){Show(AssistantIcon.State.Hidden);return;}
+    Console.WriteLine("SERVICE_FOLLOW_UP mode="+mode);
+   }
+   Show(AssistantIcon.State.Hidden);
+  }catch(OperationCanceledException)when(cancel.IsCancellationRequested){assistant.Finish();Console.WriteLine("SERVICE_CANCELLED");}
+  catch(Exception e){
+   assistant.Finish();failed(e.Message);Console.WriteLine("SERVICE_REQUEST_ERROR "+e.GetType().Name+" "+e.Message);
+   Show(AssistantIcon.State.Error);try{await Task.Delay(3000,cancel);}catch(OperationCanceledException){}Show(AssistantIcon.State.Hidden);
+  }
  }
 }
