@@ -6,6 +6,10 @@ using System.Runtime.InteropServices;
 // Optional ducking: media streams (e.g. YouTube) are lowered only while the answer plays; the answer itself is a
 // voice-information stream so it is not ducked, and no focus is acquired. Restored in finally.
 static class AnswerAudio {
+ // Played samples for a second echo-cancelling stage in the voice service ("barge-in"): exactly what we write to
+ // the output, independent of how the TV routes it. Bounded; only filled when a consumer enabled it.
+ public static volatile bool PublishReference;public static volatile bool Playing;
+ public static readonly System.Collections.Concurrent.ConcurrentQueue<short[]> Played=new System.Collections.Concurrent.ConcurrentQueue<short[]>();
  const string AudioIo="libcapi-media-audio-io.so.0";
  [DllImport(AudioIo)] static extern int audio_out_create_new(int sampleRate,int channel,int type,out IntPtr output);
  [DllImport(AudioIo)] static extern int audio_out_prepare(IntPtr output);
@@ -44,7 +48,7 @@ static class AnswerAudio {
    }
    rc=audio_out_prepare(output);if(rc!=0)throw new Exception("audio_out_prepare "+rc);prepared=true;
    if(duck){rc=sound_manager_activate_ducking(ducking,500,ratio);Console.WriteLine("DUCKING_ACTIVATE rc="+rc);if(rc!=0)throw new Exception("activate_ducking "+rc);ducked=true;System.Threading.Thread.Sleep(600);}
-   Console.WriteLine("PLAY_STARTED");
+   Console.WriteLine("PLAY_STARTED");Playing=true;
    var block=new byte[3200];int count=0;
    try{
     foreach(var data in parts){
@@ -54,12 +58,14 @@ static class AnswerAudio {
      for(int at=0;at<data.Length&&!cancel.IsCancellationRequested;at+=block.Length){
       int n=Math.Min(block.Length,data.Length-at);if(n<block.Length)Array.Clear(block,0,block.Length);Buffer.BlockCopy(data,at,block,0,n);
       int written=audio_out_write(output,block,(uint)block.Length);if(written<0)throw new Exception("audio_out_write "+written);
+      if(PublishReference){var samples=new short[block.Length/2];Buffer.BlockCopy(block,0,samples,0,block.Length);Played.Enqueue(samples);while(Played.Count>50)Played.TryDequeue(out _);}
      }
     }
    }catch(OperationCanceledException){}
    if(!cancel.IsCancellationRequested)System.Threading.Thread.Sleep(300);else Console.WriteLine("PLAY_CANCELLED");
    Console.WriteLine("PLAY_DONE parts="+count+" seconds="+(total/32000.0).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+" wall_ms="+timer.ElapsedMilliseconds);
   }finally{
+   Playing=false;
    if(ducked){Console.WriteLine("DUCKING_DEACTIVATE rc="+sound_manager_deactivate_ducking(ducking));System.Threading.Thread.Sleep(600);}
    if(prepared)audio_out_unprepare(output);if(output!=IntPtr.Zero)audio_out_destroy(output);
    if(ducking!=IntPtr.Zero)sound_manager_destroy_stream_ducking(ducking);if(info!=IntPtr.Zero)sound_manager_destroy_stream_information(info);

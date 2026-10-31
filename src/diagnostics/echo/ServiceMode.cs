@@ -58,6 +58,20 @@ sealed class FifoWriter {
  }
 }
 partial class EchoProbe {
+ // Host simulation of barge-in: mic = played answer (delayed, attenuated, with a short echo tail) + user speech;
+ // writes the raw mic and the output of the own-playback AEC stage for wake word scoring.
+ static int BargeSimulation(string playedPath,string userPath,string outDir){
+  short[] Load(string f){var b=File.ReadAllBytes(f);var x=new short[b.Length/2];Buffer.BlockCopy(b,0,x,0,x.Length*2);return x;}
+  var played=Load(playedPath);var user=Load(userPath);int delay=3200,at=16000*3;int n=Math.Max(played.Length+delay,at+user.Length)+16000;n-=n%160;
+  var mic=new short[n];var playRef=new short[n];Array.Copy(played,playRef,played.Length);
+  for(int i=0;i<n;i++){double v=0;if(i-delay>=0&&i-delay<played.Length)v+=0.8*played[i-delay];if(i-delay-1600>=0&&i-delay-1600<played.Length)v+=0.25*played[i-delay-1600];if(i-at>=0&&i-at<user.Length)v+=0.6*user[i-at];mic[i]=(short)Math.Max(-32768,Math.Min(32767,v));}
+  var output=new short[n];var a=new short[160];var b=new short[160];var c=new short[160];
+  using(var echo=new EchoDsp.Canceller())for(int i=0;i<n;i+=160){Array.Copy(mic,i,a,0,160);Array.Copy(playRef,i,b,0,160);echo.Run(a,b,c);Array.Copy(c,0,output,i,160);}
+  void Save(string name,short[] x){var bytes=new byte[x.Length*2];Buffer.BlockCopy(x,0,bytes,0,bytes.Length);File.WriteAllBytes(Path.Combine(outDir,name),bytes);}
+  Save("barge-mic.pcm",mic);Save("barge-aec.pcm",output);
+  Console.WriteLine("BARGE_SIM mic_rms="+EchoDsp.Rms(mic,0,n).ToString("0")+" aec_rms="+EchoDsp.Rms(output,0,n).ToString("0")+" user_at_s=3.0");
+  return 0;
+ }
  static int Service(Action<int> cue){
   uint original=getegid();bool changed=false;IntPtr mic=IntPtr.Zero,reference=IntPtr.Zero;var started=DateTime.UtcNow;
   long hits=0,requests=0,failures=0;string lastError="";double lagMs=-1;bool aligned=false;
@@ -74,6 +88,10 @@ partial class EchoProbe {
    var fifo=new FifoWriter();if(File.Exists(ServicePaths.Hits))File.Delete(ServicePaths.Hits);
    var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new System.Collections.Generic.List<short>();var calibRef=new System.Collections.Generic.List<short>();
    using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();
+   // Second stage: removes our own answer using the exact played samples as reference (barge-in), whatever path
+   // the TV uses for it. Runs continuously; with no answer playing its reference is silence.
+   using var echoOwn=new EchoDsp.Canceller();AnswerAudio.PublishReference=true;var playQ=new SampleQueue();var p=new short[160];var c2=new short[160];
+   double sMic=0,sRef=0,sOut=0,sOwn=0,sPlay=0;int levelBlocks=0;
    var a=new short[160];var b=new short[160];var c=new short[160];var block=new byte[2560];int blockFill=0;long totalMic=0,totalRef=0,lastHitPoll=0,lastStatus=0;
    Task<(int shift,double lag,double correlation)> alignTask=null;Task assistantTask=null;CancellationTokenSource conversation=null;
    Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");
@@ -102,8 +120,17 @@ partial class EchoProbe {
       aligned=true;lagMs=r.lag;Console.WriteLine("SERVICE_ALIGNED lag_ms="+(r.lag<0?"default":r.lag.ToString(CultureInfo.InvariantCulture))+" correlation="+r.correlation.ToString("0.00",CultureInfo.InvariantCulture));
      }
      if(aligned)while(micQ.Count>=160&&refQ.Count>=160){
-      micQ.Take(a);refQ.Take(b);echo.Run(a,b,c);assistant?.Feed(c);
-      Buffer.BlockCopy(c,0,block,blockFill*2,320);blockFill+=160;if(blockFill==1280){fifo.Add((byte[])block.Clone());blockFill=0;}
+      micQ.Take(a);refQ.Take(b);echo.Run(a,b,c);
+      while(AnswerAudio.Played.TryDequeue(out var played))playQ.Add(played,played.Length);
+      if(playQ.Count>16000)playQ.Drop(playQ.Count-16000);
+      if(!playQ.Take(p))Array.Clear(p,0,p.Length);
+      echoOwn.Run(c,p,c2);assistant?.Feed(c2);
+      Buffer.BlockCopy(c2,0,block,blockFill*2,320);blockFill+=160;if(blockFill==1280){fifo.Add((byte[])block.Clone());blockFill=0;}
+      // Diagnostics while an answer plays: levels of microphone, TV reference, both AEC outputs and our playback.
+      if(AnswerAudio.Playing){
+       for(int i=0;i<160;i++){sMic+=a[i]*(double)a[i];sRef+=b[i]*(double)b[i];sOut+=c[i]*(double)c[i];sOwn+=c2[i]*(double)c2[i];sPlay+=p[i]*(double)p[i];}
+       if(++levelBlocks==200){double n=200*160;Console.WriteLine("LEVELS mic="+Math.Sqrt(sMic/n).ToString("0")+" tv_ref="+Math.Sqrt(sRef/n).ToString("0")+" aec_tv="+Math.Sqrt(sOut/n).ToString("0")+" aec_own="+Math.Sqrt(sOwn/n).ToString("0")+" played="+Math.Sqrt(sPlay/n).ToString("0"));sMic=sRef=sOut=sOwn=sPlay=0;levelBlocks=0;}
+      }
      }
      if(!aligned){if(micQ.Count>16000*3)micQ.Drop(micQ.Count-16000*3);if(refQ.Count>16000*3)refQ.Drop(refQ.Count-16000*3);}
      long now=clock.ElapsedMilliseconds;

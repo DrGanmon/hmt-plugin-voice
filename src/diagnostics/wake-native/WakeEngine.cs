@@ -156,7 +156,9 @@ partial class Program {
   var ci=System.Globalization.CultureInfo.InvariantCulture;var hitsPath=Path.Combine(Path.GetDirectoryName(streamPath),"ht-wake-live-hits.txt");
   using var engine=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");Console.WriteLine("STREAM_FOLLOW xnnpack="+engine.Xnnpack);
   var heartbeat=Stopwatch.StartNew();long lastBeat=-5000;var bytes=new byte[WakeEngine.Chunk*2];var incoming=new byte[WakeEngine.Chunk*2];var chunk=new short[WakeEngine.Chunk];double lastHit=-10;long hits=0;
-  void Beat(){if(heartbeat.ElapsedMilliseconds-lastBeat<5000)return;lastBeat=heartbeat.ElapsedMilliseconds;try{File.WriteAllText(HeartbeatPath,DateTime.UtcNow.ToString("o",ci)+" chunks="+engine.Chunks+" hits="+hits);}catch(Exception){}}
+  // Heartbeat also reports the highest score since the last one (diagnosis of near misses).
+  float windowMax=0;
+  void Beat(){if(heartbeat.ElapsedMilliseconds-lastBeat<5000)return;lastBeat=heartbeat.ElapsedMilliseconds;try{File.WriteAllText(HeartbeatPath,DateTime.UtcNow.ToString("o",ci)+" chunks="+engine.Chunks+" hits="+hits+" max5s="+windowMax.ToString("0.000",ci));}catch(Exception){}windowMax=0;}
   while(!StopRequested()){
    Beat();
    int fd=File.Exists(streamPath)?open(streamPath,O_NONBLOCK):-1;
@@ -173,7 +175,7 @@ partial class Program {
       if(n>0){
        hadData=true;idle.Restart();Buffer.BlockCopy(incoming,0,bytes,filled,n);
        filled+=n;if(filled<bytes.Length)continue;filled=0;
-       Buffer.BlockCopy(bytes,0,chunk,0,bytes.Length);float score=engine.Process(chunk);double audioS=engine.Chunks*0.08;
+       Buffer.BlockCopy(bytes,0,chunk,0,bytes.Length);float score=engine.Process(chunk);double audioS=engine.Chunks*0.08;windowMax=Math.Max(windowMax,score);
        if(score>=0.7f&&audioS-lastHit>1.0){
         hits++;lastHit=audioS;Console.WriteLine("STREAM_HIT audio_s="+audioS.ToString("0.00",ci)+" score="+score.ToString("0.000",ci));
         try{File.AppendAllText(hitsPath,audioS.ToString("0.00",ci)+" "+score.ToString("0.00",ci)+"\n");}catch(Exception e){Console.WriteLine("HITFILE_ERROR "+e.GetType().Name);}
