@@ -34,7 +34,7 @@ partial class EchoProbe {
    output=new FileStream(LivePlan.OutputPath,FileMode.Create,FileAccess.Write,FileShare.Read);Check(chmod(LivePlan.OutputPath,0x1a4),"chmod");
    var chunk=new short[4800*2];var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new List<short>();var calibRef=new List<short>();
    using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();
-   var a=new short[160];var b=new short[160];var c=new short[160];var bytes=new byte[320];bool aligned=false;long written=0,lastFlush=0;int phase=0;
+   var a=new short[160];var b=new short[160];var c=new short[160];var bytes=new byte[320];bool aligned=false;long written=0,lastFlush=0,totalMic=0,totalRef=0;int phase=0;System.Threading.Tasks.Task<(int shift,double lag,double correlation)> alignTask=null;
    cue(0);Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");Console.WriteLine("LIVE_STARTED duration_s="+LivePlan.DurationMs/1000);Console.Out.Flush();
    var clock=Stopwatch.StartNew();
    while(clock.ElapsedMilliseconds<LivePlan.DurationMs){
@@ -47,21 +47,25 @@ partial class EchoProbe {
       int n=(int)snd_pcm_readi(source==0?mic:reference,chunk,(UIntPtr)4800).ToInt64();
       if(n>0){
        var mono=EchoDsp.Mono(chunk,n);received=true;
-       if(source==0){micQ.Add(mono,n);if(!aligned)calibMic.AddRange(mono);}
-       else{var r16=resampler.Process(mono,n);refQ.Add(r16,r16.Length);if(!aligned)calibRef.AddRange(r16);}
+       if(source==0){micQ.Add(mono,n);totalMic+=n;if(calibMic!=null)calibMic.AddRange(mono);}
+       else{var r16=resampler.Process(mono,n);refQ.Add(r16,r16.Length);totalRef+=r16.Length;if(calibRef!=null)calibRef.AddRange(r16);}
       }
       else if(n==-11||n==0)break;
       else throw new Exception("PCM discontinuity "+source+" "+n+" at_ms="+clock.ElapsedMilliseconds);
      }
-    // After calibration, align once (same estimate as the offline path, 20 ms causal headroom), then stream.
-    if(!aligned&&phase>=1){
-     var ml=EchoDsp.Resample(calibMic.ToArray(),16000,2000);var rl=EchoDsp.Resample(calibRef.ToArray(),16000,2000);
-     bool silent=EchoDsp.Rms(calibRef.ToArray(),0,calibRef.Count)==0;var d=silent?(lag:0,correlation:0.0):EchoDsp.Delay(ml,rl,1200,6000,1000);
-     int shift=silent?0:d.lag*8-320;
-     // Both streams start at capture start; the queues hold only their newest samples. Drop from the leading
-     // queue so that the front microphone sample index equals the front reference index plus the shift.
-     int lead=micQ.Count-refQ.Count+shift+(calibRef.Count-calibMic.Count);if(lead>0)micQ.Drop(lead);else refQ.Drop(-lead);
-     aligned=true;calibMic=null;calibRef=null;Console.WriteLine("LIVE_ALIGNED lag_ms="+(silent?"none":(d.lag*.5).ToString(CultureInfo.InvariantCulture))+" correlation="+d.correlation.ToString("0.00",CultureInfo.InvariantCulture));
+    // After calibration, estimate the delay once on a background thread so the read loop never stalls
+    // (a ~0.2 s pause overran the reference even with 1 s requested buffers). Apply it when ready, using
+    // the totals received so far: both streams start at capture start, the queues hold the newest samples.
+    if(!aligned&&phase>=1&&alignTask==null){
+     var cm=calibMic.ToArray();var cr=calibRef.ToArray();calibMic=null;calibRef=null;
+     alignTask=System.Threading.Tasks.Task.Run(()=>{
+      bool silent=EchoDsp.Rms(cr,0,cr.Length)==0;if(silent)return (shift:0,lag:-1.0,correlation:0.0);
+      var d=EchoDsp.Delay(EchoDsp.Resample(cm,16000,2000),EchoDsp.Resample(cr,16000,2000),1200,6000,1000);return (shift:d.lag*8-320,lag:d.lag*.5,correlation:d.correlation);
+     });
+    }
+    if(!aligned&&alignTask!=null&&alignTask.IsCompleted){
+     var r=alignTask.Result;long lead=micQ.Count-refQ.Count+r.shift+(totalRef-totalMic);if(lead>0)micQ.Drop((int)lead);else refQ.Drop((int)-lead);
+     aligned=true;Console.WriteLine("LIVE_ALIGNED lag_ms="+(r.lag<0?"none":r.lag.ToString(CultureInfo.InvariantCulture))+" correlation="+r.correlation.ToString("0.00",CultureInfo.InvariantCulture)+" at_ms="+clock.ElapsedMilliseconds);
     }
     if(aligned)while(micQ.Count>=160&&refQ.Count>=160){micQ.Take(a);refQ.Take(b);echo.Run(a,b,c);Buffer.BlockCopy(c,0,bytes,0,320);output.Write(bytes,0,320);written+=160;}
     if(aligned&&clock.ElapsedMilliseconds-lastFlush>=80){output.Flush();lastFlush=clock.ElapsedMilliseconds;}

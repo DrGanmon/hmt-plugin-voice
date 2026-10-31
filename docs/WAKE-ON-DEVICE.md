@@ -349,3 +349,9 @@ Korrektur: Im Live-Modus 1-s-ALSA-Puffer für Mikrofon und Referenz (`OpenDevice
 Freigegebene Wiederholung mit 1-s-Puffern: Einmessung erfolgreich (`lag_ms=129.5`, Korrelation 0,54), danach erneut `PCM discontinuity 1 -32`. Der Puffer war also nicht die Ursache. Die AEC selbst ist schnell genug (geführte Läufe: ca. 0,7 s Rechenzeit für 20 s Audio). Ursache: Die Schleife las pro Durchlauf höchstens 960 Referenz-Frames (20 ms bei 48 kHz); sobald ein Durchlauf mit AEC und Dateischreiben länger dauerte, fiel die Referenz bis zum Überlauf zurück. Im geführten Test fiel das nicht auf, weil dort erst nach der Aufnahme gerechnet wird. Die App sah wieder nur 2,9 s (keine Treffer). Danach alles entfernt, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID.
 
 Korrektur: Pro Durchlauf wird jedes Gerät bis `EAGAIN` geleert (Blöcke bis 100 ms, höchstens 20 Lesevorgänge), die Datei wird nur alle 80 ms geleert, und ein Überlauf meldet seinen Zeitpunkt (`at_ms`). Nicht automatisch wiederholt.
+
+#### Dritter Live-Lauf (abgebrochen): Ausrichtung blockierte die Schleife
+
+Mit leergelesenen Geräten: Einmessung `lag_ms=146.5` (Korrelation −0,46, schwächer als zuvor), dann `PCM discontinuity 1 -32 at_ms=8264` – 240 ms nach Beginn der Ausrichtung. Die einmalige Verzögerungsschätzung (Downsampling und Korrelation über 8 s) blockiert die Leseschleife etwa 0,2 s; der Hardwarepuffer der Referenz ist offenbar kleiner als die angeforderte 1 s. Danach alles entfernt, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID.
+
+Korrektur: Die Schätzung läuft auf einem Hintergrund-Thread mit einer Kopie der Einmessdaten; die Schleife liest weiter. Ist das Ergebnis da, werden die Warteschlangen mit den bis dahin empfangenen Gesamtzahlen ausgerichtet (beide Ströme beginnen beim Aufnahmestart; die Verschiebung ist zeitunabhängig). `LIVE_ALIGNED` meldet jetzt auch den Zeitpunkt. Nicht automatisch wiederholt.
