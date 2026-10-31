@@ -9,10 +9,11 @@ Stand: 31.10.2026. Die Abschnitte unten sind chronologisch; diese Zusammenfassun
 - Mit XNNPACK (Embedding und Klassifikator): 13,5 ms Median, 16,7 ms p95 pro 80-ms-Block, 0,16 CPU-Kerne. Ohne XNNPACK: 43 ms, 0,49 Kerne. HyperTizen-Aufnahme und YouTube blieben während der Messläufe unbeeinträchtigt.
 - Die frühere Installationsablehnung `-22` lag am Installationsweg (`pkgcmd` im SDK-Benutzerkontext), nicht an Signatur, Bibliothek oder Modellen.
 
+- **Live-Erkennung auf dem TV (31.10.):** Aufnahme, Speex-AEC je 10 ms und Wake-Word-Erkennung je 80 ms laufen gleichzeitig (zwei Prozesse, Spur nur temporär auf dem TV). Erster vollständiger Live-Lauf: 3 Treffer (0,87/0,89/0,90, max. 0,97) in der Sprechphase, höchstens 0,05 s hinter Echtzeit, 21 ms je Block.
 - **Testserie mit echter Stimme auf dem TV (31.10.):** 3 von 3 Sprechversuchen erkannt (Score 0,93/0,96/0,97 auf der echo-unterdrückten Spur), 0 Fehlalarme (Lauf ohne Sprache max. 0,0011; in allen TV-only-Phasen kein Score über 0,05). Ohne Echo-Unterdrückung nur 0,20/0,63/0,13.
 - **Erster Treffer mit echter Stimme auf dem TV (31.10.):** geführter Mikrofontest bei laufendem YouTube; Echo-Unterdrückung und Wake-Word-Kette liefen auf dem TV, nur Scores verließen ihn. Echo-unterdrückte Spur: Score 0,93 in der Sprechphase („Okay Nabu, wie spät ist es?“), Rohspur: 0,20. In den Phasen nur mit TV-Ton kein Score über 0,05.
 
-**Nicht nachgewiesen:** Erkennungs- und Fehlalarmrate über mehrere Versuche, Echtzeitbetrieb (AEC und Erkennung laufen bisher nach der Aufnahme auf gepufferten Daten), Dauerbetrieb, Autostart, Standby, Weiterleitung an Home Assistant nach einem Treffer. Die früheren Home-Assistant-Pipelineversuche sind kein Nachweis für die lokale Erkennung; Home Assistant ist an der Erkennung nicht beteiligt.
+**Nicht nachgewiesen:** Erkennungs- und Fehlalarmrate über viele Versuche und lange Laufzeiten, Trefferanzeige im Overlay, Dauerbetrieb, Autostart, Standby, Weiterleitung an Home Assistant nach einem Treffer. Die früheren Home-Assistant-Pipelineversuche sind kein Nachweis für die lokale Erkennung; Home Assistant ist an der Erkennung nicht beteiligt.
 
 **Nächste Schritte:** Wiederholte geführte Tests (Treffer- und Fehlalarmrate, verschiedene Abstände und Lautstärken); dann Streaming-Betrieb (Mikrofon und Referenz blockweise, Speex-AEC je 10 ms, Erkennung je 80 ms) mit Trefferanzeige im Overlay; erst danach nach einem Treffer ein begrenztes Sprachfenster an Home Assistant.
 
@@ -355,3 +356,20 @@ Korrektur: Pro Durchlauf wird jedes Gerät bis `EAGAIN` geleert (Blöcke bis 100
 Mit leergelesenen Geräten: Einmessung `lag_ms=146.5` (Korrelation −0,46, schwächer als zuvor), dann `PCM discontinuity 1 -32 at_ms=8264` – 240 ms nach Beginn der Ausrichtung. Die einmalige Verzögerungsschätzung (Downsampling und Korrelation über 8 s) blockiert die Leseschleife etwa 0,2 s; der Hardwarepuffer der Referenz ist offenbar kleiner als die angeforderte 1 s. Danach alles entfernt, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID.
 
 Korrektur: Die Schätzung läuft auf einem Hintergrund-Thread mit einer Kopie der Einmessdaten; die Schleife liest weiter. Ist das Ergebnis da, werden die Warteschlangen mit den bis dahin empfangenen Gesamtzahlen ausgerichtet (beide Ströme beginnen beim Aufnahmestart; die Verschiebung ist zeitunabhängig). `LIVE_ALIGNED` meldet jetzt auch den Zeitpunkt. Nicht automatisch wiederholt.
+
+#### Vierter Live-Lauf: erfolgreich
+
+Freigegeben bei laufendem YouTube, Overlay „Sage: »Okay Nabu«“, Nutzer sprach mehrmals „Okay Nabu“.
+
+```
+LIVE_ALIGNED lag_ms=113 correlation=0.48 at_ms=8175
+LIVE_CLOSED group_restored=True written_s=26.73
+LIVE_HIT audio_s=4.56 score=0.866
+LIVE_HIT audio_s=7.84 score=0.890
+LIVE_HIT audio_s=9.44 score=0.903
+LIVE_SUMMARY chunks=334 audio_s=26.72 hits=3 max_score=0.9677 max_behind_s=0.05 p50_ms=21.2 p95_ms=27.2 xnnpack=embedding=on,classifier=on
+```
+
+Die Ausrichtung im Hintergrund dauerte 150 ms, ohne Überlauf. Die Spur beginnt mit dem beim Ausrichten vorhandenen Warteschlangeninhalt (etwa 3 s vor 8,2 s Aufnahmezeit); `audio_s` ist auf den Spuranfang bezogen, die Treffer liegen damit etwa bei 9,8/13,0/14,6 s Aufnahmezeit, also in der Sprechphase (8–28 s). Die negativen `behind_s`-Werte der einzelnen Treffer sind ein Artefakt dieses Anfangsrückstands; maßgeblich ist `max_behind_s=0.05`: Die Erkennung lag höchstens 50 ms hinter dem geschriebenen Audio. Pro 80-ms-Block 21 ms (p95 27 ms) parallel zur Aufnahme. Danach alle Dateien entfernt, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID.
+
+Offen: Zahl der tatsächlich gesprochenen Äußerungen gegen 3 Treffer abgleichen; Trefferanzeige im Overlay; Spur vor dem Ausrichten nicht mitliefern (Rückstand); längere Läufe für Fehlalarme; danach Übergabe an Home Assistant nach einem Treffer.
