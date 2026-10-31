@@ -32,23 +32,27 @@ partial class EchoProbe {
    // 1 s ALSA buffers: the one-time delay estimate after calibration must not overrun the reference (EPIPE).
    OpenDevices(ref mic,ref reference,ref changed,1000000);
    output=new FileStream(LivePlan.OutputPath,FileMode.Create,FileAccess.Write,FileShare.Read);Check(chmod(LivePlan.OutputPath,0x1a4),"chmod");
-   var chunk=new short[960*2];var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new List<short>();var calibRef=new List<short>();
+   var chunk=new short[4800*2];var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new List<short>();var calibRef=new List<short>();
    using var resampler=new EchoDsp.StreamResampler(48000,16000);using var echo=new EchoDsp.Canceller();
-   var a=new short[160];var b=new short[160];var c=new short[160];var bytes=new byte[320];bool aligned=false;long written=0;int phase=0;
+   var a=new short[160];var b=new short[160];var c=new short[160];var bytes=new byte[320];bool aligned=false;long written=0,lastFlush=0;int phase=0;
    cue(0);Check(snd_pcm_start(reference),"start reference");Check(snd_pcm_start(mic),"start microphone");Console.WriteLine("LIVE_STARTED duration_s="+LivePlan.DurationMs/1000);Console.Out.Flush();
    var clock=Stopwatch.StartNew();
    while(clock.ElapsedMilliseconds<LivePlan.DurationMs){
     int next=LivePlan.Phase((int)clock.ElapsedMilliseconds);if(next!=phase&&next<3){cue(next);phase=next;Console.WriteLine("CUE "+phase+" elapsed_ms="+clock.ElapsedMilliseconds);}
     bool received=false;
-    for(int source=0;source<2;source++){
-     int n=(int)snd_pcm_readi(source==0?mic:reference,chunk,(UIntPtr)960).ToInt64();
-     if(n>0){
-      var mono=EchoDsp.Mono(chunk,n);received=true;
-      if(source==0){micQ.Add(mono,n);if(!aligned)calibMic.AddRange(mono);}
-      else{var r16=resampler.Process(mono,n);refQ.Add(r16,r16.Length);if(!aligned)calibRef.AddRange(r16);}
+    // Drain each device completely every pass (up to 100 ms per read): with processing in the loop, reading a
+    // fixed 20 ms of reference per pass let it fall behind until the buffer overran.
+    for(int source=0;source<2;source++)
+     for(int reads=0;reads<20;reads++){
+      int n=(int)snd_pcm_readi(source==0?mic:reference,chunk,(UIntPtr)4800).ToInt64();
+      if(n>0){
+       var mono=EchoDsp.Mono(chunk,n);received=true;
+       if(source==0){micQ.Add(mono,n);if(!aligned)calibMic.AddRange(mono);}
+       else{var r16=resampler.Process(mono,n);refQ.Add(r16,r16.Length);if(!aligned)calibRef.AddRange(r16);}
+      }
+      else if(n==-11||n==0)break;
+      else throw new Exception("PCM discontinuity "+source+" "+n+" at_ms="+clock.ElapsedMilliseconds);
      }
-     else if(n!=-11&&n!=0)throw new Exception("PCM discontinuity "+source+" "+n);
-    }
     // After calibration, align once (same estimate as the offline path, 20 ms causal headroom), then stream.
     if(!aligned&&phase>=1){
      var ml=EchoDsp.Resample(calibMic.ToArray(),16000,2000);var rl=EchoDsp.Resample(calibRef.ToArray(),16000,2000);
@@ -60,7 +64,7 @@ partial class EchoProbe {
      aligned=true;calibMic=null;calibRef=null;Console.WriteLine("LIVE_ALIGNED lag_ms="+(silent?"none":(d.lag*.5).ToString(CultureInfo.InvariantCulture))+" correlation="+d.correlation.ToString("0.00",CultureInfo.InvariantCulture));
     }
     if(aligned)while(micQ.Count>=160&&refQ.Count>=160){micQ.Take(a);refQ.Take(b);echo.Run(a,b,c);Buffer.BlockCopy(c,0,bytes,0,320);output.Write(bytes,0,320);written+=160;}
-    if(aligned)output.Flush();
+    if(aligned&&clock.ElapsedMilliseconds-lastFlush>=80){output.Flush();lastFlush=clock.ElapsedMilliseconds;}
     if(!aligned){if(micQ.Count>16000*3)micQ.Drop(micQ.Count-16000*3);if(refQ.Count>16000*3)refQ.Drop(refQ.Count-16000*3);}
     if(!received)Thread.Sleep(1);
    }
