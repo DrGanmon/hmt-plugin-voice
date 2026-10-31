@@ -577,4 +577,6 @@ Sprachdienst: zweite AEC-Stufe nur während einer eigenen Antwort und 1,5 s dana
 
 LED-Aufnahme (`src/runner/Program.cs`): Die Ausgabe an HyperHDR lief mit 50 Sendungen pro Sekunde, obwohl nur ~15 neue Bilder pro Sekunde entstehen (Statistik: 457 130 gesendet, 168 721 verändert); jede Sendung kodierte PNG, Base64 und JSON neu und schrieb alle 10 Sendungen den Status. Jetzt wird nur bei einem neuen Bild gesendet, ein unverändertes spätestens nach 500 ms wiederholt (HyperHDR-Priorität mit 1000 ms Dauer bleibt erhalten); Mindestabstand 20 ms wie bisher. Mit abgeschalteter HyperHDR-Glättung zeigen die LEDs dasselbe. HDR-Pfad und direkter WLED-Pfad unverändert. Tests (`make test`, `make test-flat`) bestanden.
 
+Installiert (31.10.2026, freigegeben): Helper aktualisiert, LED-Aufnahme neu gestartet (neuer Runner, PID 26737, verbunden; nach dem Start 440 gesendet, 440 davon neu), Sprachdienst neu gestartet (läuft, Erkennung aktiv, eingemessen, 0 Audio-Neustarts). Messung danach mit gleicher Methode: Sprachdienst 36 % → 28 %, LED-Aufnahme 35 % → 24 % eines Kerns. Systemlast unverändert etwa 16 (Auslagern durch Hintergrund-Apps).
+
 Empfehlungen an den Nutzer (nicht von uns ausgeführt): HbbTV und AirPlay in den TV-Einstellungen abschalten, falls ungenutzt; Netflix im Hintergrund schließen; gelegentlich neu starten.
