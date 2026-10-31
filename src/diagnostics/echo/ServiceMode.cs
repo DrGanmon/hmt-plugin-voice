@@ -20,6 +20,8 @@ static class ServicePaths {
  public const string Status="/tmp/hypertizen-voice-status.json",Stop="/tmp/hypertizen-voice.stop";
  // Also in sdk_tools: the wake word app may not see the service's /tmp.
  public const string SharedStop=Stage+"ht-voice.stop";
+ // Exists while our answer plays (and its echo tail): the wake word app then uses a lower threshold.
+ public const string Answering=Stage+"ht-wake-answering";
 }
 // Duck settings from the setup page; read for every answer so changes apply without a restart.
 static class VoiceSettings {
@@ -79,6 +81,7 @@ partial class EchoProbe {
   return 0;
  }
  static void chmodFile(string path){chmod(path,0x1a4);}
+ static void SetAnswering(bool on){try{if(on){File.WriteAllText(ServicePaths.Answering,"1");chmodFile(ServicePaths.Answering);}else File.Delete(ServicePaths.Answering);}catch(Exception){}}
  static int Service(Action<int> cue){
   uint original=getegid();bool changed=false;IntPtr mic=IntPtr.Zero,reference=IntPtr.Zero;var started=DateTime.UtcNow;
   long hits=0,requests=0,failures=0;string lastError="";double lagMs=-1;bool aligned=false;AlsaReader readerRef=null;
@@ -100,7 +103,7 @@ partial class EchoProbe {
    // Second stage: removes our own answer using the exact played samples as reference (barge-in), whatever path
    // the TV uses for it. Runs continuously; with no answer playing its reference is silence.
    using var echoOwn=new EchoDsp.Canceller();AnswerAudio.PublishReference=true;var playQ=new SampleQueue();var p=new short[160];var c2=new short[160];
-   double sMic=0,sRef=0,sOut=0,sOwn=0,sPlay=0;int levelBlocks=0,ownTail=0;
+   double sMic=0,sRef=0,sOut=0,sOwn=0,sPlay=0;int levelBlocks=0,ownTail=0;bool answeringFlag=false;SetAnswering(false);
    const int DiagSamples=16000*60;var ringMic=new short[DiagSamples];var ringTv=new short[DiagSamples];var ringOwn=new short[DiagSamples];int ringAt=0;long lastDiagPoll=0;
    var a=new short[160];var b=new short[160];var c=new short[160];var block=new byte[2560];int blockFill=0;long totalMic=0,totalRef=0,lastHitPoll=0,lastStatus=0;
    Task<(int shift,double lag,double correlation)> alignTask=null;Task assistantTask=null;CancellationTokenSource conversation=null;
@@ -143,6 +146,7 @@ partial class EchoProbe {
       bool ownActive=AnswerAudio.Playing||playQ.Count>0||ownTail>0;
       if(AnswerAudio.Playing||playQ.Count>0)ownTail=150;else if(ownTail>0)ownTail--;
       if(ownActive){if(!playQ.Take(p))Array.Clear(p,0,p.Length);echoOwn.Run(c,p,c2);}else Array.Copy(c,c2,160);
+      if(ownActive!=answeringFlag){answeringFlag=ownActive;SetAnswering(ownActive);}
       assistant?.Feed(c2);
       Array.Copy(a,0,ringMic,ringAt,160);Array.Copy(c,0,ringTv,ringAt,160);Array.Copy(c2,0,ringOwn,ringAt,160);ringAt=(ringAt+160)%DiagSamples;
       Buffer.BlockCopy(c2,0,block,blockFill*2,320);blockFill+=160;if(blockFill==1280){fifo.Add((byte[])block.Clone());blockFill=0;}
@@ -193,8 +197,8 @@ partial class EchoProbe {
    }finally{reader.Stop();}
    snd_pcm_close(mic);mic=IntPtr.Zero;snd_pcm_close(reference);reference=IntPtr.Zero;Check(setegid(original),"restore group");changed=false;
    assistant?.Finish();assistantTask?.Wait(30000);
-   WriteStatus(false);Console.WriteLine("SERVICE_CLOSED");return 0;
-  }catch(Exception e){lastError=e.Message;Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);WriteStatus(false);return 1;}
+   SetAnswering(false);WriteStatus(false);Console.WriteLine("SERVICE_CLOSED");return 0;
+  }catch(Exception e){lastError=e.Message;Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);SetAnswering(false);WriteStatus(false);return 1;}
   finally{if(mic!=IntPtr.Zero)snd_pcm_close(mic);if(reference!=IntPtr.Zero)snd_pcm_close(reference);if(changed)setegid(original);}
  }
  // One conversation after a hit: recognise speech (stop words end it locally), ask the agent with the previous

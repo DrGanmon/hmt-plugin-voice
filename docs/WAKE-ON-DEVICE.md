@@ -598,3 +598,8 @@ Kurze Geschichte (1728 Zeichen), Stopp-Versuch während der Antwort. Auswertung 
 | 59,0 s | zweiter Versuch, lauter | 0,955 | 0,97 | 0,97 |
 
 Der lautere Versuch wurde erkannt: `SERVICE_INTERRUPT score=0.91`, `PLAY_CANCELLED`, Ducking aufgehoben, danach STT `SERVICE_TEXT chars=6` → `SERVICE_STOP_WORD` (Stoppwort lokal erkannt, nichts an den Agenten). Der Nutzer bestätigte: „es hat jetzt doch geklappt, wenn ich sehr laut war“. Der normal laute Versuch erreichte nur nach der zweiten Stufe 0,52 – unter der Schwelle 0,7. Die zweite Stufe trägt also zum Erkennen bei; die Schwelle während der eigenen Antwort ist zu hoch für normale Lautstärke.
+
+### Antwortlautstärke und Stopp-Schwelle (App 1.3.1)
+
+- **Lautstärke:** Antworten werden in `AnswerAudio.PlayStream` digital abgeschwächt (`answer_volume` in `ht-voice-settings.json`, Standard 0,75, einstellbar 100/75/50/35 % auf der Einrichtungsseite). Die zweite AEC-Stufe erhält den abgeschwächten Ton als Referenz.
+- **Stopp während der Antwort:** Solange die eigene Antwort läuft (inkl. 1,5 s Echo-Nachlauf), legt der Dienst `sdk_tools/ht-wake-answering` an. Die Wake-Word-App prüft die Datei alle 250 ms und senkt die Schwelle dann von 0,7 auf 0,45 (1 s Nachlauf für die FIFO-Verzögerung). Die Diagnose hatte bei normaler Stimme 0,52 ergeben. `STREAM_HIT` protokolliert die verwendete Schwelle. Möglicher Nachteil: etwas häufigere Fehlauslösungen während Antworten.
