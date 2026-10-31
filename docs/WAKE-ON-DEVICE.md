@@ -424,3 +424,11 @@ Geplante Stufen, jeweils mit eigener Freigabe:
 3. Prüfen, dass die eigene Antwort über die AEC-Referenz unterdrückt wird und kein Wake Word auslöst.
 
 Risiken: Lautstärke/Audiofokus gelten als potenziell unterbrechend; vorher klären, wie YouTube reagiert (leiser, Pause, Fokusverlust) und wie der vorherige Zustand wiederhergestellt wird.
+
+#### Stufe 1: Antwort abspielen ohne Absenkung (31.10.2026)
+
+Test-App 0.8.0 (`AnswerPlayback.cs`): Liegt die Auslösedatei `ht-wake-play.txt` in `sdk_tools`, spielt die App einmal `res/test/answer.pcm` über `audio_out` (16 kHz Mono S16_LE, Standard-Stream, keine Lautstärke-, Fokus- oder Ducking-Änderung). Die Antwort ist eine auf dem Rechner per lokalem Piper (HA `tts.piper`) erzeugte Ansage „Hallo, hier ist Home Assistant. Das ist ein Test der Sprachausgabe auf dem Fernseher.“ (7,25 s). `wake_install_test.py play --approved` legt die Auslösedatei an und startet die App; `mic-cleanup` löscht sie.
+
+Freigegeben bei laufendem YouTube: `PLAY_STARTED seconds=7.25`, `PLAY_DONE wall_ms=7623`, `PASS answer playback`; YouTube mit derselben PID, HyperTizen verbunden, alles entfernt. Hörbarkeit über die Soundbar und Verhalten von YouTube (weiterlaufend, gemischt) bestätigt der Nutzer separat.
+
+Stufe 2 (Absenkung) offen: Der eigene Ausgabestrom muss dafür einen anderen Stream-Typ bekommen (z. B. Sprachinformation über `sound_manager_create_stream_information` + `audio_out_set_sound_stream_info`), sonst würde das Ducking des Medien-Streams auch die eigene Antwort absenken. Die Enum-Werte und Privilegien (`volume.set`) vorher anhand der Tizen-6-Header prüfen.

@@ -107,6 +107,8 @@ partial class Program {
    // Packaged builds with a bundled test signal also stream it through the full chain (4 passes, ~32 s of audio).
    // Microphone tracks from a guided EchoProbe run take precedence over the synthetic benchmark.
    const string MicDir="/home/owner/share/tmp/sdk_tools/";bool mic=false;
+   // Answer playback test: only when the host placed the trigger file; plays the bundled answer once.
+   if(File.Exists(MicDir+"ht-wake-play.txt")&&SignalPath!=null){PlayAnswer(Path.Combine(Path.GetDirectoryName(SignalPath),"answer.pcm"));Console.WriteLine("PASS answer playback");return 0;}
    if(File.Exists(MicDir+"ht-wake-live.pcm")){Follow(MicDir+"ht-wake-live.pcm",180);mic=true;}
    else foreach(var label in new[]{"raw","aec"}){var path=MicDir+"ht-wake-mic-"+label+".pcm";if(File.Exists(path)){ScoreMicrophone(path,label);mic=true;}}
    if(mic)Console.WriteLine("PASS microphone wake scoring; scores only");

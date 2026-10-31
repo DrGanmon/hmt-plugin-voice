@@ -24,6 +24,9 @@ def build(variant,distributor,runtime='plain'):
   signal=ROOT/'.local/wake-ref/run/signal.pcm'
   if not signal.exists():raise SystemExit('Testsignal fehlt: zuerst python3 tools/wake_compare.py ausführen')
   shutil.copy2(signal,stage/'res/test/signal.pcm')
+  # Optional synthetic answer for the playback test (Piper TTS rendered on the host, not a recording).
+  answer=ROOT/'.local/wake-ref/run/answer.pcm'
+  if answer.exists():shutil.copy2(answer,stage/'res/test/answer.pcm')
   shutil.copy2(ROOT/('.local/build/wake-native'+('-xnnpack' if runtime=='xnnpack' else ''))/'libtensorflowlite_c.so',stage/'lib/libtensorflowlite_c.so')
   for item in ['melspectrogram.tflite','embedding_model.tflite','ok_nabu_v0.1.tflite']:shutil.copy2(ROOT/'.local/build/wake-native'/item,stage/'res/models'/item)
   shutil.copy2(ROOT/'.local/wake-build/tensorflow-2.15.0/LICENSE',stage/'res/licenses/TENSORFLOW-LICENSE')
