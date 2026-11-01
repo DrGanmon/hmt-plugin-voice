@@ -1,21 +1,122 @@
 {
  "id": "voice",
  "name": "Sprachassistent",
- "version": "1.1.0",
+ "version": "1.2.0",
  "api": 1,
- "depends": ["homeassistant"],
- "uses_secrets": ["homeassistant/token"],
+ "depends": [
+  "homeassistant"
+ ],
+ "uses_secrets": [
+  "homeassistant/token"
+ ],
  "processes": [
-  {"name": "service", "run": ["dotnet", "bin/EchoProbe.dll", "--plugin"], "restart": "always", "heartbeat": 90}
+  {
+   "name": "service",
+   "run": [
+    "dotnet",
+    "bin/EchoProbe.dll",
+    "--plugin"
+   ],
+   "restart": "always",
+   "heartbeat": 90
+  }
  ],
  "apps": [
-  {"tpk": "app/wake.tpk", "id": "org.example.htwake.Probe", "package": "org.example.htwake", "launch": "never"}
+  {
+   "tpk": "app/wake.tpk",
+   "id": "org.example.htwake.Probe",
+   "package": "org.example.htwake",
+   "launch": "never"
+  }
  ],
  "settings": {
-  "pipeline_id": {"type": "string", "pattern": "^[A-Za-z0-9]{1,64}$", "default": "", "label": "Sprach-Pipeline (ID)"},
-  "duck": {"type": "bool", "default": true, "label": "Laufende App während der Antwort leiser"},
-  "duck_ratio": {"type": "number", "min": 0.05, "max": 0.9, "default": 0.3, "label": "Absenkung auf"},
-  "follow_up": {"type": "enum", "values": ["auto", "always", "off"], "default": "auto", "label": "Folgefrage ohne Aktivierungswort"},
-  "answer_volume": {"type": "number", "min": 0.2, "max": 1, "default": 0.75, "label": "Lautstärke der Antwort"}
+  "wake_word": {
+   "type": "string",
+   "pattern": "^(ok_nabu|hey_jarvis|alexa|hey_mycroft|hey_rhasspy|custom:[a-z0-9_-]{1,40}\\.tflite)$",
+   "default": "ok_nabu",
+   "label": "Aktivierungswort",
+   "suggest": [
+    {
+     "value": "ok_nabu",
+     "label": "Okay Nabu"
+    },
+    {
+     "value": "hey_jarvis",
+     "label": "Hey Jarvis"
+    },
+    {
+     "value": "alexa",
+     "label": "Alexa"
+    },
+    {
+     "value": "hey_mycroft",
+     "label": "Hey Mycroft"
+    },
+    {
+     "value": "hey_rhasspy",
+     "label": "Hey Rhasspy"
+    }
+   ],
+   "suggest_upload": "wake_models"
+  },
+  "wake_threshold": {
+   "type": "number",
+   "min": 0.3,
+   "max": 0.95,
+   "default": 0.7,
+   "label": "Empfindlichkeit (Schwelle, kleiner = empfindlicher)"
+  },
+  "wake_threshold_answer": {
+   "type": "number",
+   "min": 0.2,
+   "max": 0.9,
+   "default": 0.45,
+   "label": "Schwelle während einer Antwort (für „… stopp“)"
+  },
+  "pipeline_id": {
+   "type": "string",
+   "pattern": "^[A-Za-z0-9]{1,64}$",
+   "default": "",
+   "label": "Sprach-Pipeline (ID)"
+  },
+  "duck": {
+   "type": "bool",
+   "default": true,
+   "label": "Laufende App während der Antwort leiser"
+  },
+  "duck_ratio": {
+   "type": "number",
+   "min": 0.05,
+   "max": 0.9,
+   "default": 0.3,
+   "label": "Absenkung auf"
+  },
+  "follow_up": {
+   "type": "enum",
+   "values": [
+    "auto",
+    "always",
+    "off"
+   ],
+   "default": "auto",
+   "label": "Folgefrage ohne Aktivierungswort"
+  },
+  "answer_volume": {
+   "type": "number",
+   "min": 0.2,
+   "max": 1,
+   "default": 0.75,
+   "label": "Lautstärke der Antwort"
+  }
+ },
+ "uploads": {
+  "wake_models": {
+   "label": "Eigene Wake-Word-Modelle (openWakeWord)",
+   "extension": ".tflite",
+   "max_bytes": 8388608,
+   "max_files": 5,
+   "magic": "TFL3",
+   "magic_offset": 4
+  }
  }
 }

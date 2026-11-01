@@ -22,6 +22,8 @@ partial class Program {
    runner=TfLiteInterpreterCreate(model,options);if(runner==IntPtr.Zero)throw new Exception("interpreter create");
    // Tensors are allocated in Resize: the mel model has no usable default input shape.
   }
+  // Input shape as stored in the model (before any resize), e.g. [1,16,96] for an openWakeWord classifier.
+  public int[] ModelInputDims(){var t=TfLiteInterpreterGetInputTensor(runner,0);int n=TfLiteTensorNumDims(t);if(n<0||n>8)return new int[0];var d=new int[n];for(int i=0;i<n;i++)d[i]=TfLiteTensorDim(t,i);return d;}
   public void Resize(params int[] dims){
    if(inputDims!=null&&System.Linq.Enumerable.SequenceEqual(inputDims,dims))return;
    Check(TfLiteInterpreterResizeInputTensor(runner,0,dims,dims.Length),"resize");Check(TfLiteInterpreterAllocateTensors(runner),"allocate");inputDims=(int[])dims.Clone();outputShape=null;
@@ -52,9 +54,13 @@ partial class Program {
   public int Chunks{get;private set;}
   public int LastMelFrames{get;private set;}
   public double MelMs,EmbeddingMs,ClassifierMs;
-  public WakeEngine(string modelDirectory,string wakeModel,int featureFrames=16){
+  // wakeModel: file name in modelDirectory or an absolute path (uploaded model). featureFrames 0: taken from the
+  // classifier's input shape [1,frames,96] (all bundled models use 16; own trainings may differ).
+  public WakeEngine(string modelDirectory,string wakeModel,int featureFrames=0){
    mel=new Net(Path.Combine(modelDirectory,"melspectrogram.tflite"));embedding=new Net(Path.Combine(modelDirectory,"embedding_model.tflite"),true);
-   classifier=new Net(Path.Combine(modelDirectory,wakeModel),true);this.featureFrames=featureFrames;classifier.Resize(1,featureFrames,EmbeddingSize);
+   classifier=new Net(Path.IsPathRooted(wakeModel)?wakeModel:Path.Combine(modelDirectory,wakeModel),true);
+   if(featureFrames<=0){var d=classifier.ModelInputDims();featureFrames=d.Length==3&&d[2]==EmbeddingSize&&d[1]>=1&&d[1]<=64?d[1]:16;}
+   this.featureFrames=featureFrames;classifier.Resize(1,featureFrames,EmbeddingSize);
    embedding.Resize(1,MelWindow,MelBins,1);
    // Reference starts the mel buffer with ones (76 x 32); its random initial feature history is replaced
    // by zeros here, so scores are only comparable once featureFrames own embeddings exist.
@@ -150,7 +156,22 @@ partial class Program {
  const string StreamPath="/home/owner/share/tmp/sdk_tools/ht-wake-stream",HeartbeatPath="/home/owner/share/tmp/sdk_tools/ht-wake-heartbeat.txt";
  // Set by the voice service while its own answer plays (plus echo tail): the residual of the answer masks the
  // user's voice, so "Okay Nabu, stop" gets a lower threshold then. Kept 1 s longer for the FIFO delay.
- const string AnsweringPath="/home/owner/share/tmp/sdk_tools/ht-wake-answering";const float Threshold=0.7f,AnsweringThreshold=0.45f;
+ const string AnsweringPath="/home/owner/share/tmp/sdk_tools/ht-wake-answering";
+ // Wake word selection written by the voice plugin: {"model":"ok_nabu"|"custom:<file>.tflite","threshold":0.7,"answer":0.45}.
+ // Bundled models are res/models/<id>_v0.1.tflite; an uploaded one is copied by the voice service to ht-wake-models/.
+ const string SelectionPath="/home/owner/share/tmp/sdk_tools/ht-wake-model.json",UploadDir="/home/owner/share/tmp/sdk_tools/ht-wake-models/";
+ static readonly string[] Bundled={"ok_nabu","hey_jarvis","alexa","hey_mycroft","hey_rhasspy"};
+ sealed class Selection{public string Model="ok_nabu",Path;public float Threshold=0.7f,Answer=0.45f;}
+ static Selection ReadSelection(){
+  var s=new Selection();
+  try{using var d=System.Text.Json.JsonDocument.Parse(File.ReadAllText(SelectionPath));var r=d.RootElement;
+   if(r.TryGetProperty("model",out var m))s.Model=m.GetString();
+   if(r.TryGetProperty("threshold",out var t)&&t.TryGetDouble(out double tv)&&tv>=0.2&&tv<=0.99)s.Threshold=(float)tv;
+   if(r.TryGetProperty("answer",out var a)&&a.TryGetDouble(out double av)&&av>=0.2&&av<=0.99)s.Answer=(float)av;}catch(Exception){}
+  if(s.Model!=null&&s.Model.StartsWith("custom:")&&System.Text.RegularExpressions.Regex.IsMatch(s.Model.Substring(7),@"^[a-z0-9_-]{1,40}\.tflite$")&&File.Exists(UploadDir+s.Model.Substring(7)))s.Path=UploadDir+s.Model.Substring(7);
+  else{if(Array.IndexOf(Bundled,s.Model)<0)s.Model="ok_nabu";s.Path=s.Model+"_v0.1.tflite";}
+  return s;
+ }
  static readonly string[] StopPaths={"/home/owner/share/tmp/sdk_tools/ht-voice.stop","/tmp/hypertizen-voice.stop"};
  [StructLayout(LayoutKind.Sequential)] struct PollFd{public int fd;public short events,revents;}
  [DllImport("libc.so.6",SetLastError=true)] static extern int open(string path,int flags);
@@ -189,12 +210,17 @@ partial class Program {
  }
  static void FollowStream(string streamPath=StreamPath){
   var ci=System.Globalization.CultureInfo.InvariantCulture;var hitsPath=Path.Combine(Path.GetDirectoryName(streamPath),"ht-wake-live-hits.txt");
-  using var engine=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");Console.WriteLine("STREAM_FOLLOW xnnpack="+engine.Xnnpack);
+  var selection=ReadSelection();var engine=new WakeEngine(ModelDirectory,selection.Path);Console.WriteLine("STREAM_FOLLOW xnnpack="+engine.Xnnpack+" model="+selection.Model);
+  long lastSelectionCheck=0;var selectionClock=Stopwatch.StartNew();
+  // The selection is checked every 5 s; another model is loaded in place (no restart of the app).
+  void CheckSelection(){if(selectionClock.ElapsedMilliseconds-lastSelectionCheck<5000)return;lastSelectionCheck=selectionClock.ElapsedMilliseconds;var next=ReadSelection();
+   if(next.Path!=selection.Path){try{var loaded=new WakeEngine(ModelDirectory,next.Path);engine.Dispose();engine=loaded;Console.WriteLine("STREAM_MODEL "+next.Model);}catch(Exception e){Console.WriteLine("STREAM_MODEL_ERROR "+next.Model+" "+e.Message);next.Path=selection.Path;next.Model=selection.Model;}}
+   selection=next;}
   var heartbeat=Stopwatch.StartNew();long lastBeat=-5000;var bytes=new byte[WakeEngine.Chunk*2];var incoming=new byte[WakeEngine.Chunk*2];var chunk=new short[WakeEngine.Chunk];double lastHit=-10;long hits=0;
   // Heartbeat also reports the highest score since the last one (diagnosis of near misses).
   float windowMax=0;long lastFlagCheck=-1000,answeringUntil=-1;
-  float CurrentThreshold(){long now=heartbeat.ElapsedMilliseconds;if(now-lastFlagCheck>=250){lastFlagCheck=now;if(File.Exists(AnsweringPath))answeringUntil=now+1000;}return now<answeringUntil?AnsweringThreshold:Threshold;}
-  void Beat(){ScoreDiagnosis();if(heartbeat.ElapsedMilliseconds-lastBeat<5000)return;lastBeat=heartbeat.ElapsedMilliseconds;try{File.WriteAllText(HeartbeatPath,DateTime.UtcNow.ToString("o",ci)+" chunks="+engine.Chunks+" hits="+hits+" max5s="+windowMax.ToString("0.000",ci));}catch(Exception){}windowMax=0;}
+  float CurrentThreshold(){long now=heartbeat.ElapsedMilliseconds;if(now-lastFlagCheck>=250){lastFlagCheck=now;if(File.Exists(AnsweringPath))answeringUntil=now+1000;}return now<answeringUntil?selection.Answer:selection.Threshold;}
+  void Beat(){ScoreDiagnosis();CheckSelection();if(heartbeat.ElapsedMilliseconds-lastBeat<5000)return;lastBeat=heartbeat.ElapsedMilliseconds;try{File.WriteAllText(HeartbeatPath,DateTime.UtcNow.ToString("o",ci)+" chunks="+engine.Chunks+" hits="+hits+" max5s="+windowMax.ToString("0.000",ci));}catch(Exception){}windowMax=0;}
   while(!StopRequested()){
    Beat();
    int fd=File.Exists(streamPath)?open(streamPath,O_NONBLOCK):-1;
@@ -227,7 +253,7 @@ partial class Program {
    }finally{close(fd);}
    Console.WriteLine("STREAM_REOPEN");System.Threading.Thread.Sleep(500);
   }
-  Console.WriteLine("STREAM_STOP chunks="+engine.Chunks+" hits="+hits);
+  Console.WriteLine("STREAM_STOP chunks="+engine.Chunks+" hits="+hits);engine.Dispose();
  }
  static void Chain(string pcmPath,string outPath){
   var bytes=File.ReadAllBytes(pcmPath);if(bytes.Length>16000*2*600)throw new Exception("input too large");

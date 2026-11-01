@@ -14,12 +14,14 @@ static class VoicePlugin {
  public static volatile bool StopRequested;
  public static string SettingsFile=>Path.Combine(Environment.GetEnvironmentVariable("HMT_ROOT"),"data",Environment.GetEnvironmentVariable("HMT_PLUGIN")??"voice","ht-voice-settings.json");
  static readonly object Ui=new{sections=new object[]{
+  new{title="Aktivierungswort",fields=new[]{"wake_word","wake_threshold","wake_threshold_answer","wake_models"},hint="Fertige Wörter oder ein eigenes openWakeWord-Modell (.tflite). Die Wake-Word-App wechselt innerhalb weniger Sekunden."},
   new{title="Pipeline",fields=new[]{"pipeline_id"},hint="ID der Home-Assistant-Sprachpipeline (Einstellungen → Sprachassistenten). Die Verbindung kommt vom Plugin homeassistant."},
   new{title="Antwort",fields=new[]{"answer_volume","duck","duck_ratio","follow_up"},hint="Lautstärke der Antwort (0,2–1), Absenkung der laufenden App (0,05–0,9) und Folgefragen."}}};
  // Registers, writes the answer settings file the service reads per answer, and returns the HA client (or null).
  public static HaAssistant Prepare(){
-  hmt=new HmtClient("voice","service");hmt.Register("1.1.0",new[]{"wake","assist"},Ui);
+  hmt=new HmtClient("voice","service");hmt.Register("1.2.0",new[]{"wake","assist"},Ui);
   File.WriteAllText(SettingsFile,JsonSerializer.Serialize(new{duck=hmt.B("duck"),duck_ratio=hmt.N("duck_ratio",0.3),follow_up=hmt.S("follow_up","auto"),answer_volume=hmt.N("answer_volume",0.75)}));
+  WriteWakeSelection();
   var ha=hmt.Call(HttpMethod.Get,"/hmt/v1/settings/homeassistant");
   string url=ha.TryGetProperty("ha_url",out var u)?u.GetString():"",haToken=null;
   // HA token through the server's secret broker (granted in the manifest: uses_secrets homeassistant/token).
@@ -27,12 +29,26 @@ static class VoicePlugin {
   if(string.IsNullOrEmpty(url)||string.IsNullOrEmpty(haToken)){Console.WriteLine("HMT_VOICE no Home Assistant connection configured");return null;}
   return HaAssistant.FromValues(url,haToken,hmt.S("pipeline_id",""));
  }
+ [System.Runtime.InteropServices.DllImport("libc.so.6")] static extern int chmod(string path,uint mode);
+ // Wake word selection for the wake word app (app context): bundled id or an uploaded model, copied into a folder
+ // this service owns (the app reads files the service writes; the server's upload area is not assumed readable).
+ static void WriteWakeSelection(){
+  string word=hmt.S("wake_word","ok_nabu"),dir=ServicePaths.Stage+"ht-wake-models/";
+  if(word.StartsWith("custom:")){
+   string file=word.Substring(7),source=Path.Combine(hmt.Root,"uploads",hmt.Plugin,"wake_models",file);
+   if(System.Text.RegularExpressions.Regex.IsMatch(file,@"^[a-z0-9_-]{1,40}\.tflite$")&&File.Exists(source)){Directory.CreateDirectory(dir);chmod(dir,0x1ed);File.Copy(source,dir+file,true);chmod(dir+file,0x1a4);}
+   else{Console.WriteLine("HMT_WAKE_MODEL missing "+file+", using ok_nabu");word="ok_nabu";}
+  }
+  var path=ServicePaths.Stage+"ht-wake-model.json";
+  File.WriteAllText(path,JsonSerializer.Serialize(new{model=word,threshold=hmt.N("wake_threshold",0.7),answer=hmt.N("wake_threshold_answer",0.45)}));chmod(path,0x1a4);
+  Console.WriteLine("HMT_WAKE_MODEL "+word);
+ }
  public static void State(AssistantIcon.State s)=>hmt.Fire("/hmt/v1/overlay/state",new{state=s.ToString().ToLowerInvariant()});
  public static void HideDoorbell()=>hmt.Fire("/hmt/v1/overlay/panel",new{id="doorbell",hide=true});
  public static void Start(){
   hmt.StartHeartbeat(()=>{try{return JsonDocument.Parse(File.ReadAllText(ServicePaths.Status)).RootElement.Clone();}catch(Exception){return null;}},30,()=>StopRequested=true);
   // Own settings, the HA token or the HA connection (homeassistant plugin restarted) changed: restart with them.
-  hmt.StartEvents((type,source,data)=>{if(type=="settings.changed"||type=="secrets.changed"||(source=="homeassistant"&&type=="homeassistant.registered")){Console.WriteLine("HMT_RESTART "+type);StopRequested=true;}},()=>StopRequested=true);
+  hmt.StartEvents((type,source,data)=>{if(type=="settings.changed"||type=="secrets.changed"||type=="uploads.changed"||(source=="homeassistant"&&type=="homeassistant.registered")){Console.WriteLine("HMT_RESTART "+type);StopRequested=true;}},()=>StopRequested=true);
   // Wake word app watchdog: its heartbeat file is written every 5 s while it follows the stream.
   new Thread(()=>{DateTime last=DateTime.MinValue;Thread.Sleep(15000);while(!StopRequested){Thread.Sleep(5000);
    bool alive=File.Exists(ServicePaths.Stage+"ht-wake-heartbeat.txt")&&DateTime.UtcNow-File.GetLastWriteTimeUtc(ServicePaths.Stage+"ht-wake-heartbeat.txt")<TimeSpan.FromSeconds(20);

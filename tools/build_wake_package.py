@@ -29,8 +29,10 @@ def build(variant,distributor,runtime='plain'):
   if answer.exists():shutil.copy2(answer,stage/'res/test/answer.pcm')
   shutil.copy2(ROOT/('.local/build/wake-native'+('-xnnpack' if runtime=='xnnpack' else ''))/'libtensorflowlite_c.so',stage/'lib/libtensorflowlite_c.so')
   for item in ['melspectrogram.tflite','embedding_model.tflite','ok_nabu_v0.1.tflite']:shutil.copy2(ROOT/'.local/build/wake-native'/item,stage/'res/models'/item)
+  # Further selectable wake words (OHF-Voice/linux-voice-assistant, verified in .local/wake-research/models/manifest.json).
+  for item in ['hey_jarvis_v0.1.tflite','alexa_v0.1.tflite','hey_mycroft_v0.1.tflite','hey_rhasspy_v0.1.tflite']:shutil.copy2(ROOT/'.local/wake-research/models'/item,stage/'res/models'/item)
   shutil.copy2(ROOT/'.local/wake-build/tensorflow-2.15.0/LICENSE',stage/'res/licenses/TENSORFLOW-LICENSE')
-  (stage/'res/licenses/MODEL-SOURCES.txt').write_text('openWakeWord feature models v0.5.1: https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1\nOkay Nabu model: https://github.com/OHF-Voice/linux-voice-assistant/tree/5b980d0609e59a7baa0d3c8d05dde4c8698f3420/wakewords/openWakeWord\nPersonal diagnostic package, not for redistribution. Model license restrictions must be reviewed before distribution.\n')
+  (stage/'res/licenses/MODEL-SOURCES.txt').write_text('openWakeWord feature models v0.5.1: https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1\nWake word models (Okay Nabu, Hey Jarvis, Alexa, Hey Mycroft, Hey Rhasspy): https://github.com/OHF-Voice/linux-voice-assistant/tree/5b980d0609e59a7baa0d3c8d05dde4c8698f3420/wakewords/openWakeWord\nPersonal diagnostic package, not for redistribution. Model license restrictions must be reviewed before distribution.\n')
  else:(stage/'res/licenses/NOTICE.txt').write_text('Personal diagnostic package without bundled native library or models.\n')
  shutil.copy2(ROOT/'src/diagnostics/wake-package'/v['manifest'],stage/'tizen-manifest.xml')
  cfg=settings()['signing'];key=distributor+'_distributor';assembly=ROOT/'.local/nuget/tizen.net.sdk/1.1.9/tools/netstandard1.6/Tizen.NET.Build.Tasks.dll'
