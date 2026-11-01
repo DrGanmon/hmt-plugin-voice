@@ -21,7 +21,7 @@ static class VoicePlugin {
  static readonly object Ui=new{sections=UiSections};
  // Registers, writes the answer settings file the service reads per answer, and returns the HA client (or null).
  public static HaAssistant Prepare(){
-  hmt=new HmtClient("voice","service");hmt.Register("1.4.1",new[]{"wake","assist"},Ui);
+  hmt=new HmtClient("voice","service");hmt.Register("1.5.0",new[]{"wake","assist"},Ui);
   File.WriteAllText(SettingsFile,JsonSerializer.Serialize(new{duck=hmt.B("duck"),duck_ratio=hmt.N("duck_ratio",0.3),follow_up=hmt.S("follow_up","auto"),answer_volume=hmt.N("answer_volume",0.75)}));
   WriteWakeSelection();
   var ha=hmt.Call(HttpMethod.Get,"/hmt/v1/settings/homeassistant");
@@ -31,7 +31,7 @@ static class VoicePlugin {
   if(string.IsNullOrEmpty(url)||string.IsNullOrEmpty(haToken)){Console.WriteLine("HMT_VOICE no Home Assistant connection configured");return null;}
   var assistant=HaAssistant.FromValues(url,haToken,hmt.S("pipeline_id",""));
   // Pipelines of the connected Home Assistant as a selection list on the setup page (registered again with them).
-  try{var choices=assistant.Pipelines().Select(p=>new{value=p.id,label=p.name}).ToArray();hmt.Register("1.4.1",new[]{"wake","assist"},new{sections=UiSections,choices=new{pipeline_id=choices}});Console.WriteLine("HMT_PIPELINES "+choices.Length);}
+  try{var choices=assistant.Pipelines().Select(p=>new{value=p.id,label=p.name}).ToArray();hmt.Register("1.5.0",new[]{"wake","assist"},new{sections=UiSections,choices=new{pipeline_id=choices}});Console.WriteLine("HMT_PIPELINES "+choices.Length);}
   catch(Exception e){Console.WriteLine("HMT_PIPELINES_ERROR "+e.Message);}
   return assistant;
  }

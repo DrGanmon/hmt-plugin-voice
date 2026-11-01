@@ -194,8 +194,12 @@ sealed class HaAssistant {
   return (text??"").Trim();
  }
  public sealed class Reply{public string Speech,ConversationId;public bool Continue;}
- public async Task<Reply> AskAsync(string text,string conversationId,CancellationToken cancel){
-  var reply=new Reply();
+ public Task<Reply> AskAsync(string text,string conversationId,CancellationToken cancel)=>AskAsync(text,conversationId,null,cancel);
+ // With onSpeech, complete sentences of the agent's answer are handed out while it is still being written (the
+ // intent-progress deltas), so TTS and playback can start early. Text before a tool call is spoken as it comes; at
+ // the end the rest of the final answer follows. Agents without deltas (local intents) yield the answer in one piece.
+ public async Task<Reply> AskAsync(string text,string conversationId,Action<string> onSpeech,CancellationToken cancel){
+  var reply=new Reply();var stream=new SpeechStream(onSpeech);
   await Session(async(send,receive)=>{
    var run=new System.Collections.Generic.Dictionary<string,object>{{"id",3},{"type","assist_pipeline/run"},{"start_stage","intent"},{"end_stage","intent"},{"pipeline",pipeline},{"input",new{text}},{"timeout",30}};
    if(!string.IsNullOrEmpty(conversationId))run["conversation_id"]=conversationId;
@@ -205,11 +209,17 @@ sealed class HaAssistant {
     if(m.GetProperty("type").GetString()=="result"){if(!m.GetProperty("success").GetBoolean())throw new Exception("pipeline run rejected");continue;}
     var ev=m.GetProperty("event");string kind=ev.GetProperty("type").GetString();var data=ev.TryGetProperty("data",out var d)?d:default;
     if(kind!="intent-progress"){Console.WriteLine("HA_EVENT "+kind);Console.Out.Flush();}
+    if(kind=="intent-progress"&&data.ValueKind==JsonValueKind.Object&&data.TryGetProperty("chat_log_delta",out var delta)&&delta.ValueKind==JsonValueKind.Object){
+     if(delta.TryGetProperty("role",out var role))stream.Message(role.GetString());
+     if(delta.TryGetProperty("content",out var content)&&content.ValueKind==JsonValueKind.String)stream.Add(content.GetString());
+     if(delta.TryGetProperty("tool_calls",out _))stream.Message("tool");
+    }
     if(kind=="intent-end"){
      var output=data.GetProperty("intent_output");var speech=output.GetProperty("response").GetProperty("speech");
      reply.Speech=speech.TryGetProperty("plain",out var plain)?plain.GetProperty("speech").GetString():"";
      reply.ConversationId=Str(output,"conversation_id");
      reply.Continue=output.TryGetProperty("continue_conversation",out var c)&&c.ValueKind==JsonValueKind.True;
+     stream.Finish(reply.Speech);
     }
     else if(kind=="error")throw new Exception("HA "+Str(data,"code")+": "+Str(data,"message"));
     else if(kind=="run-end")break;
@@ -217,6 +227,29 @@ sealed class HaAssistant {
    return 0;
   },cancel);
   return reply;
+ }
+ // Cuts the streamed answer of the current assistant message into speakable pieces: the first complete sentence
+ // as soon as it is there, later ones in pieces of at least 60 characters (fewer, longer TTS calls). Pieces from an
+ // earlier message (text before a tool call) stay spoken; the final answer is matched against the current message.
+ public sealed class SpeechStream {
+  readonly Action<string> emit;readonly StringBuilder message=new StringBuilder();int emitted;bool assistant=true;public int Pieces;
+  public SpeechStream(Action<string> emit){this.emit=emit;}
+  public void Message(string role){Flush(true);assistant=role=="assistant";message.Clear();emitted=0;}
+  public void Add(string text){if(emit==null||!assistant||string.IsNullOrEmpty(text))return;message.Append(text);Flush(false);}
+  void Flush(bool all){
+   if(emit==null)return;var pending=message.ToString(emitted,message.Length-emitted);int cut=all?pending.Length:-1;
+   if(!all)foreach(Match m in Regex.Matches(pending,@"[.!?…:](?=\s)|\n")){int end=m.Index+m.Length;if(end>=(Pieces==0?20:60)){cut=end;break;}}
+   if(cut<=0)return;var piece=pending.Substring(0,cut);emitted+=cut;Send(piece);
+  }
+  void Send(string piece){foreach(var p in SplitSpeech(piece,Pieces==0?120:250)){Pieces++;emit(p);}}
+  public void Finish(string speech){
+   if(emit==null)return;speech=speech??"";var text=message.ToString();
+   int lead=text.Length-text.TrimStart().Length,done=Math.Max(0,emitted-lead);var said=text.TrimStart().Substring(0,Math.Min(done,text.TrimStart().Length));
+   if(Pieces==0)Send(speech);
+   else if(speech.TrimStart().StartsWith(said,StringComparison.Ordinal))Send(speech.TrimStart().Substring(said.Length));
+   else Send(text.Substring(Math.Min(emitted,text.Length)));
+   message.Clear();emitted=0;
+  }
  }
  public Task<byte[]> SpeakAsync(string message,CancellationToken cancel)=>string.IsNullOrWhiteSpace(message)||string.IsNullOrEmpty(ttsEngine)?Task.FromResult<byte[]>(null):Speak(ttsEngine,ttsLanguage,ttsVoice,message,cancel);
  // Splits an answer at sentence ends into parts of at most ~250 characters (the first one shorter, so playback
@@ -283,8 +316,15 @@ sealed class HaAssistant {
   var story=string.Concat(System.Linq.Enumerable.Repeat("Es war einmal ein Fernseher, der zuhören konnte. Er wartete geduldig auf sein Wort, und wenn es kam, hörte er genau hin! ",12))+string.Concat(System.Linq.Enumerable.Repeat("sehr lang ",60));
   var pieces=SplitSpeech(story);if(string.Join(" ",pieces).Replace(" ","")!=story.Replace(" ","").Trim()||pieces[0].Length>120||pieces.Exists(x=>x.Length>250)||pieces.Count<8)throw new Exception("split speech");
   if(SplitSpeech("Kurz.").Count!=1||SplitSpeech("").Count!=0)throw new Exception("split speech short");
+  // Streamed answer: first sentence early, text before a tool call kept, the rest of the final answer at the end.
+  var got=new System.Collections.Generic.List<string>();var st=new SpeechStream(got.Add);
+  st.Message("assistant");st.Add("Das Wetter morgen wird ");st.Add("schön. Am Nachmittag ");if(got.Count!=1||got[0]!="Das Wetter morgen wird schön.")throw new Exception("stream first sentence");
+  st.Add("zieht es zu.");st.Finish("Das Wetter morgen wird schön. Am Nachmittag zieht es zu.");if(string.Join(" ",got)!="Das Wetter morgen wird schön. Am Nachmittag zieht es zu.")throw new Exception("stream rest: "+string.Join("|",got));
+  got.Clear();st=new SpeechStream(got.Add);st.Message("assistant");st.Add("Ich schaue nach. ");st.Message("tool");st.Message("assistant");st.Add("Es sind 12 Grad. Morgen ");st.Add("regnet es.");st.Finish("Es sind 12 Grad. Morgen regnet es.");
+  if(string.Join(" ",got)!="Ich schaue nach. Es sind 12 Grad. Morgen regnet es.")throw new Exception("stream tool: "+string.Join("|",got));
+  got.Clear();st=new SpeechStream(got.Add);st.Finish("Licht ist an.");if(got.Count!=1||got[0]!="Licht ist an.")throw new Exception("stream without deltas");
   foreach(var t in new[]{" Stopp.","Okay Nabu, stop!","ok nabu stopp","Hör auf","Halt!","sei still"})if(!IsStop(t))throw new Exception("stop not recognised: "+t);
   foreach(var t in new[]{"Wie spät ist es?","Stoppuhr starten","Wohnzimmer Licht aus","",null})if(IsStop(t))throw new Exception("false stop: "+t);
-  Console.WriteLine("PASS assistant client: WAV parsing, 8 s speech bound, local stop words, sentence-wise answer split");
+  Console.WriteLine("PASS assistant client: WAV parsing, 8 s speech bound, local stop words, sentence-wise answer split, streamed answer");
  }
 }
