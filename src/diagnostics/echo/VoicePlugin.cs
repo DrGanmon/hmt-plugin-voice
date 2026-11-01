@@ -21,7 +21,7 @@ static class VoicePlugin {
  static readonly object Ui=new{sections=UiSections};
  // Registers, writes the answer settings file the service reads per answer, and returns the HA client (or null).
  public static HaAssistant Prepare(){
-  hmt=new HmtClient("voice","service");hmt.Register("1.5.0",new[]{"wake","assist"},Ui);
+  hmt=new HmtClient("voice","service");hmt.Register("1.5.1",new[]{"wake","assist"},Ui);
   File.WriteAllText(SettingsFile,JsonSerializer.Serialize(new{duck=hmt.B("duck"),duck_ratio=hmt.N("duck_ratio",0.3),follow_up=hmt.S("follow_up","auto"),answer_volume=hmt.N("answer_volume",0.75)}));
   WriteWakeSelection();
   var ha=hmt.Call(HttpMethod.Get,"/hmt/v1/settings/homeassistant");
@@ -31,7 +31,7 @@ static class VoicePlugin {
   if(string.IsNullOrEmpty(url)||string.IsNullOrEmpty(haToken)){Console.WriteLine("HMT_VOICE no Home Assistant connection configured");return null;}
   var assistant=HaAssistant.FromValues(url,haToken,hmt.S("pipeline_id",""));
   // Pipelines of the connected Home Assistant as a selection list on the setup page (registered again with them).
-  try{var choices=assistant.Pipelines().Select(p=>new{value=p.id,label=p.name}).ToArray();hmt.Register("1.5.0",new[]{"wake","assist"},new{sections=UiSections,choices=new{pipeline_id=choices}});Console.WriteLine("HMT_PIPELINES "+choices.Length);}
+  try{var choices=assistant.Pipelines().Select(p=>new{value=p.id,label=p.name}).ToArray();hmt.Register("1.5.1",new[]{"wake","assist"},new{sections=UiSections,choices=new{pipeline_id=choices}});Console.WriteLine("HMT_PIPELINES "+choices.Length);}
   catch(Exception e){Console.WriteLine("HMT_PIPELINES_ERROR "+e.Message);}
   return assistant;
  }
@@ -49,9 +49,11 @@ static class VoicePlugin {
   File.WriteAllText(path,JsonSerializer.Serialize(new{model=word,threshold=hmt.N("wake_threshold",0.7),answer=hmt.N("wake_threshold_answer",0.45)}));chmod(path,0x1a4);
   Console.WriteLine("HMT_WAKE_MODEL "+word);
  }
+ public static void Report(string id,object report)=>hmt?.Fire("/hmt/v1/reports/"+id,report);
  public static void State(AssistantIcon.State s)=>hmt.Fire("/hmt/v1/overlay/state",new{state=s.ToString().ToLowerInvariant()});
  public static void HideDoorbell()=>hmt.Fire("/hmt/v1/overlay/panel",new{id="doorbell",hide=true});
  public static void Start(){
+  RequestTimings.Publish();
   hmt.StartHeartbeat(()=>{try{return JsonDocument.Parse(File.ReadAllText(ServicePaths.Status)).RootElement.Clone();}catch(Exception){return null;}},30,()=>StopRequested=true);
   // Own settings, the HA token or the HA connection (homeassistant plugin restarted) changed: restart with them.
   hmt.StartEvents((type,source,data)=>{if(type=="settings.changed"||type=="secrets.changed"||type=="uploads.changed"||(source=="homeassistant"&&type=="homeassistant.registered")){Console.WriteLine("HMT_RESTART "+type);StopRequested=true;}},()=>StopRequested=true);
@@ -59,5 +61,27 @@ static class VoicePlugin {
   new Thread(()=>{DateTime last=DateTime.MinValue;Thread.Sleep(15000);while(!StopRequested){Thread.Sleep(5000);
    bool alive=File.Exists(ServicePaths.Stage+"ht-wake-heartbeat.txt")&&DateTime.UtcNow-File.GetLastWriteTimeUtc(ServicePaths.Stage+"ht-wake-heartbeat.txt")<TimeSpan.FromSeconds(20);
    if(!alive&&DateTime.UtcNow-last>TimeSpan.FromSeconds(30)){last=DateTime.UtcNow;Console.WriteLine("HMT_WAKE_APP_LAUNCH");hmt.Fire("/hmt/v1/apps/launch",new{id="org.example.htwake.Probe"});}}}){IsBackground=true,Name="hmt-wake"}.Start();
+ }
+}
+// Timings of the last 10 requests for the plugin's tab on the setup page (server report "requests"). Only times,
+// lengths and tool names, never the recognised text or the answer. Kept in the plugin's data folder across restarts.
+static class RequestTimings {
+ public sealed class Entry{public string Time,Score,Result,Tools;public int Turn,TextChars,AnswerChars;public long SpeechEnd=-1,Recognized=-1,FirstDelta=-1,FirstText=-1,AgentDone=-1,FirstAudio=-1,PlayMs=-1;
+  [System.Text.Json.Serialization.JsonIgnore]public System.Collections.Generic.List<string> ToolList{set=>Tools=value.Count==0?"–":string.Join(", ",value);}}
+ static readonly object gate=new object();static System.Collections.Generic.List<Entry> entries;
+ static string File_=>Path.Combine(Path.GetDirectoryName(VoicePlugin.SettingsFile),"ht-voice-requests.json");
+ static readonly System.Globalization.CultureInfo ci=System.Globalization.CultureInfo.InvariantCulture;
+ public static void Add(Entry e,string result){
+  if(e==null||!VoicePlugin.Active)return;e.Time=DateTime.Now.ToString("HH:mm:ss",ci);e.Result=result.Length>80?result.Substring(0,80):result;
+  lock(gate){Load();entries.Insert(0,e);if(entries.Count>10)entries.RemoveRange(10,entries.Count-10);try{File.WriteAllText(File_,JsonSerializer.Serialize(entries));}catch(Exception){}}
+  Publish();
+ }
+ static void Load(){if(entries!=null)return;try{entries=JsonSerializer.Deserialize<System.Collections.Generic.List<Entry>>(File.ReadAllText(File_))??new System.Collections.Generic.List<Entry>();}catch(Exception){entries=new System.Collections.Generic.List<Entry>();}}
+ static string S(long ms)=>ms<0?"–":(ms/1000.0).ToString("0.0",ci)+" s";
+ static string D(long a,long b)=>a<0||b<0?"–":S(b-a);
+ public static void Publish(){
+  object[] rows;lock(gate){Load();rows=entries.Select(e=>(object)new object[]{e.Time,e.Score,S(e.SpeechEnd),D(e.SpeechEnd,e.Recognized),D(e.Recognized,e.FirstDelta),D(e.Recognized,e.AgentDone),e.Tools??"–",S(e.FirstAudio),e.PlayMs<0?"–":S(e.PlayMs),e.TextChars+" / "+e.AnswerChars,e.Result}).ToArray();}
+  VoicePlugin.Report("requests",new{title="Letzte Anfragen",hint="Zeiten ab Wake Word (Folgefrage: ab Zuhörbeginn). Spracherkennung = Sprechende bis Text, KI = Text bis erstes Wort bzw. fertige Antwort.",
+   columns=new[]{"Zeit","Wake-Score","Sprechende","Spracherkennung","KI erstes Wort","KI fertig","Werkzeuge","Erster Ton","Antwortdauer","Zeichen Frage / Antwort","Ergebnis"},rows});
  }
 }

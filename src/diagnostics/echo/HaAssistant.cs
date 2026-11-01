@@ -193,13 +193,13 @@ sealed class HaAssistant {
   },cancel,ws=>binarySocket=ws);
   return (text??"").Trim();
  }
- public sealed class Reply{public string Speech,ConversationId;public bool Continue;}
+ public sealed class Reply{public string Speech,ConversationId;public bool Continue;public long FirstDeltaMs=-1;public readonly System.Collections.Generic.List<string> Tools=new System.Collections.Generic.List<string>();}
  public Task<Reply> AskAsync(string text,string conversationId,CancellationToken cancel)=>AskAsync(text,conversationId,null,cancel);
  // With onSpeech, complete sentences of the agent's answer are handed out while it is still being written (the
  // intent-progress deltas), so TTS and playback can start early. Text before a tool call is spoken as it comes; at
  // the end the rest of the final answer follows. Agents without deltas (local intents) yield the answer in one piece.
  public async Task<Reply> AskAsync(string text,string conversationId,Action<string> onSpeech,CancellationToken cancel){
-  var reply=new Reply();var stream=new SpeechStream(onSpeech);
+  var reply=new Reply();var stream=new SpeechStream(onSpeech);var watch=System.Diagnostics.Stopwatch.StartNew();var toolStart=new System.Collections.Generic.Dictionary<string,(string name,long at)>();
   await Session(async(send,receive)=>{
    var run=new System.Collections.Generic.Dictionary<string,object>{{"id",3},{"type","assist_pipeline/run"},{"start_stage","intent"},{"end_stage","intent"},{"pipeline",pipeline},{"input",new{text}},{"timeout",30}};
    if(!string.IsNullOrEmpty(conversationId))run["conversation_id"]=conversationId;
@@ -210,6 +210,10 @@ sealed class HaAssistant {
     var ev=m.GetProperty("event");string kind=ev.GetProperty("type").GetString();var data=ev.TryGetProperty("data",out var d)?d:default;
     if(kind!="intent-progress"){Console.WriteLine("HA_EVENT "+kind);Console.Out.Flush();}
     if(kind=="intent-progress"&&data.ValueKind==JsonValueKind.Object&&data.TryGetProperty("chat_log_delta",out var delta)&&delta.ValueKind==JsonValueKind.Object){
+     if(reply.FirstDeltaMs<0)reply.FirstDeltaMs=watch.ElapsedMilliseconds;
+     // Tool calls of the agent: only name and duration are kept (for the timing table), never arguments or results.
+     if(delta.TryGetProperty("tool_calls",out var calls)&&calls.ValueKind==JsonValueKind.Array)foreach(var call in calls.EnumerateArray()){var name=Str(call,"tool_name")??"?";toolStart[Str(call,"id")??name]=(name,watch.ElapsedMilliseconds);}
+     if(Str(delta,"role")=="tool_result"){var id=Str(delta,"tool_call_id")??Str(delta,"tool_name")??"?";if(toolStart.TryGetValue(id,out var t)){reply.Tools.Add(t.name+" "+((watch.ElapsedMilliseconds-t.at)/1000.0).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+" s");toolStart.Remove(id);}else reply.Tools.Add((Str(delta,"tool_name")??"?")+" ?");}
      if(delta.TryGetProperty("role",out var role))stream.Message(role.GetString());
      if(delta.TryGetProperty("content",out var content)&&content.ValueKind==JsonValueKind.String)stream.Add(content.GetString());
      if(delta.TryGetProperty("tool_calls",out _))stream.Message("tool");
@@ -220,6 +224,7 @@ sealed class HaAssistant {
      reply.ConversationId=Str(output,"conversation_id");
      reply.Continue=output.TryGetProperty("continue_conversation",out var c)&&c.ValueKind==JsonValueKind.True;
      stream.Finish(reply.Speech);
+     foreach(var t in toolStart.Values)reply.Tools.Add(t.name+" ohne Ergebnis");
     }
     else if(kind=="error")throw new Exception("HA "+Str(data,"code")+": "+Str(data,"message"));
     else if(kind=="run-end")break;

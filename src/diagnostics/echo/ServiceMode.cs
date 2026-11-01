@@ -173,7 +173,7 @@ partial class EchoProbe {
          bool busy=assistantTask!=null&&!assistantTask.IsCompleted;
          Console.WriteLine((busy?"SERVICE_INTERRUPT":"SERVICE_HIT")+" score="+parts[1]);
          if(busy)conversation?.Cancel();
-         if(assistant!=null){requests++;conversation=new CancellationTokenSource();assistantTask=Conversation(assistant,assistantTask,conversation.Token,e=>{Interlocked.Increment(ref failures);lastError=e;});}
+         if(assistant!=null){requests++;conversation=new CancellationTokenSource();assistantTask=Conversation(assistant,assistantTask,parts[1],conversation.Token,e=>{Interlocked.Increment(ref failures);lastError=e;});}
          else{GuidedOverlay.ShowState(AssistantIcon.State.Listening);Task.Delay(1500).ContinueWith(_=>GuidedOverlay.ShowState(AssistantIcon.State.Hidden));}
         }
        }
@@ -208,7 +208,8 @@ partial class EchoProbe {
  // follow-up without the wake word. Cancelled by the next hit; a cancelled conversation leaves the symbol alone.
  static string conversationId;static DateTime conversationAt;
  static System.Collections.Generic.IEnumerable<byte[]> Prepend(byte[] first,System.Collections.Generic.IEnumerable<byte[]> rest){yield return first;foreach(var item in rest)yield return item;}
- static async Task Conversation(HaAssistant assistant,Task previous,CancellationToken cancel,Action<string> failed){
+ static async Task Conversation(HaAssistant assistant,Task previous,string score,CancellationToken cancel,Action<string> failed){
+  RequestTimings.Entry timing=null;
   if(previous!=null)await Task.WhenAny(previous,Task.Delay(3000));
   void Show(AssistantIcon.State s){if(!cancel.IsCancellationRequested)GuidedOverlay.ShowState(s);}
   try{
@@ -216,39 +217,41 @@ partial class EchoProbe {
     assistant.Reset();assistant.BeginSpeech();Show(AssistantIcon.State.Listening);
     if(!assistant.Prepared){await Task.Run(assistant.Prepare);Console.WriteLine("ASSISTANT_PREPARED late");}
     using var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);limit.CancelAfter(90000);var clock=Stopwatch.StartNew();
-    var text=await assistant.RecognizeAsync(()=>Show(AssistantIcon.State.Thinking),limit.Token);
+    timing=new RequestTimings.Entry{Turn=turn,Score=turn==0?score:"Folgefrage"};
+    var text=await assistant.RecognizeAsync(()=>{timing.SpeechEnd=clock.ElapsedMilliseconds;Show(AssistantIcon.State.Thinking);},limit.Token);
+    timing.Recognized=clock.ElapsedMilliseconds;timing.TextChars=text.Length;
     Console.WriteLine("SERVICE_TEXT chars="+text.Length+" turn="+turn);
-    if(text.Length==0){Console.WriteLine("SERVICE_NO_SPEECH");Show(AssistantIcon.State.Hidden);return;}
-    if(HaAssistant.IsStop(text)){Console.WriteLine("SERVICE_STOP_WORD");VoicePlugin.HideDoorbell();Show(AssistantIcon.State.Hidden);return;}
+    if(text.Length==0){Console.WriteLine("SERVICE_NO_SPEECH");RequestTimings.Add(timing,"nichts verstanden");Show(AssistantIcon.State.Hidden);return;}
+    if(HaAssistant.IsStop(text)){Console.WriteLine("SERVICE_STOP_WORD");RequestTimings.Add(timing,"Stoppwort");VoicePlugin.HideDoorbell();Show(AssistantIcon.State.Hidden);return;}
     Show(AssistantIcon.State.Thinking);
     // Streamed answer: sentences go to TTS while the agent is still writing, the first part plays as soon as it is
     // rendered, later ones follow (one ducking for the whole answer).
     var texts=new BlockingCollection<string>();int textCount=0;
-    var ask=assistant.AskAsync(text,(DateTime.UtcNow-conversationAt).TotalMinutes<5?conversationId:null,piece=>{if(textCount++==0)Console.WriteLine("SERVICE_FIRST_TEXT ms="+clock.ElapsedMilliseconds);texts.TryAdd(piece);},limit.Token);
-    var asked=ask.ContinueWith(t=>{texts.CompleteAdding();if(t.IsCompletedSuccessfully)Console.WriteLine("SERVICE_RESULT answer_chars="+(t.Result.Speech??"").Length+" continue="+t.Result.Continue+" ms="+clock.ElapsedMilliseconds);},TaskScheduler.Default);
+    var ask=assistant.AskAsync(text,(DateTime.UtcNow-conversationAt).TotalMinutes<5?conversationId:null,piece=>{if(textCount++==0){timing.FirstText=clock.ElapsedMilliseconds;Console.WriteLine("SERVICE_FIRST_TEXT ms="+clock.ElapsedMilliseconds);}texts.TryAdd(piece);},limit.Token);
+    var asked=ask.ContinueWith(t=>{texts.CompleteAdding();timing.AgentDone=clock.ElapsedMilliseconds;if(t.IsCompletedSuccessfully)Console.WriteLine("SERVICE_RESULT answer_chars="+(t.Result.Speech??"").Length+" continue="+t.Result.Continue+" ms="+clock.ElapsedMilliseconds);},TaskScheduler.Default);
     {
      using var parts=new BlockingCollection<byte[]>(3);
      var producer=Task.Run(async()=>{try{foreach(var piece in texts.GetConsumingEnumerable(cancel)){var pcm=await assistant.SpeakAsync(piece,cancel);if(pcm!=null)parts.Add(pcm,cancel);}}finally{parts.CompleteAdding();}});
      byte[] first=null;try{first=parts.Take(cancel);}catch(InvalidOperationException){}
      if(first!=null&&!cancel.IsCancellationRequested){
-      Console.WriteLine("SERVICE_FIRST_AUDIO ms="+clock.ElapsedMilliseconds);
+      timing.FirstAudio=clock.ElapsedMilliseconds;Console.WriteLine("SERVICE_FIRST_AUDIO ms="+clock.ElapsedMilliseconds);
       var s=VoiceSettings.Read();Show(AssistantIcon.State.Answering);
-      await Task.Run(()=>AnswerAudio.PlayStream(Prepend(first,parts.GetConsumingEnumerable(cancel)),s.duck,s.ratio,cancel,s.volume));conversationAt=DateTime.UtcNow;
+      var played=Stopwatch.StartNew();await Task.Run(()=>AnswerAudio.PlayStream(Prepend(first,parts.GetConsumingEnumerable(cancel)),s.duck,s.ratio,cancel,s.volume));timing.PlayMs=played.ElapsedMilliseconds;conversationAt=DateTime.UtcNow;
       // Diagnosis switch set for a test: score the last 60 s once the answer has ended (no audio leaves the TV).
       if(File.Exists(ServicePaths.DiagAuto))try{File.WriteAllText(ServicePaths.DiagRequest,"auto");}catch(Exception){}
      }
      try{await producer;}catch(OperationCanceledException){}
     }
-    await asked;var reply=await ask;
+    await asked;var reply=await ask;timing.AnswerChars=(reply.Speech??"").Length;timing.ToolList=reply.Tools;timing.FirstDelta=reply.FirstDeltaMs<0?-1:timing.Recognized+reply.FirstDeltaMs;RequestTimings.Add(timing,cancel.IsCancellationRequested?"unterbrochen":"ok");timing=null;
     if(!string.IsNullOrEmpty(reply.ConversationId)){conversationId=reply.ConversationId;conversationAt=DateTime.UtcNow;}
     var mode=VoiceSettings.FollowUp();
     if(cancel.IsCancellationRequested||!(mode=="always"||mode=="auto"&&reply.Continue)){Show(AssistantIcon.State.Hidden);return;}
     Console.WriteLine("SERVICE_FOLLOW_UP mode="+mode);
    }
    Show(AssistantIcon.State.Hidden);
-  }catch(OperationCanceledException)when(cancel.IsCancellationRequested){assistant.Finish();Console.WriteLine("SERVICE_CANCELLED");}
+  }catch(OperationCanceledException)when(cancel.IsCancellationRequested){assistant.Finish();Console.WriteLine("SERVICE_CANCELLED");RequestTimings.Add(timing,"unterbrochen");}
   catch(Exception e){
-   assistant.Finish();failed(e.Message);Console.WriteLine("SERVICE_REQUEST_ERROR "+e.GetType().Name+" "+e.Message);
+   assistant.Finish();failed(e.Message);RequestTimings.Add(timing,"Fehler: "+e.Message);Console.WriteLine("SERVICE_REQUEST_ERROR "+e.GetType().Name+" "+e.Message);
    Show(AssistantIcon.State.Error);try{await Task.Delay(3000,cancel);}catch(OperationCanceledException){}Show(AssistantIcon.State.Hidden);
   }
  }
