@@ -627,3 +627,4 @@ Am TV (YouTube läuft): Dauer je Bild p50 61 → 43 ms, Bildabstand p50 75 → 4
 - Ausgabe wartet per `SemaphoreSlim` auf neue Bilder statt alle 5 ms zu prüfen; Bestätigungen ohne JSON-Parser (`TryTan`); Statusdatei aus Bild- und Warteschleifen höchstens 1×/s.
 - Gemessen (USER_HZ 250 berücksichtigt, YouTube läuft): LED-Aufnahme **≈ 11 % eines Kerns** (vorher ≈ 20 %, davor ≈ 24 % bei nur 13 Bildern/s), ~20 Bilder/s, Ack 3 ms.
 - Auffällig in derselben Messung: `enlightenment` (Fenstermanager) 65 % eines Kerns, am Vortag ≈ 3 %. Ursache offen (Bildschirminhalt/YouTube-Oberfläche? Overlay-Fenster des Sprachdienstes besteht seit Dienststart, bestand aber auch am Vortag).
+- Gegentest (freigegeben, YouTube Vollbild): `enlightenment` mit Sprachdienst 70 %, ohne Dienst (Overlay-Fenster geschlossen) 63 %, danach wieder mit Dienst 51 % eines Kerns. Das Overlay ist damit nicht die Ursache; YouTube unverändert (gleiche PID).
