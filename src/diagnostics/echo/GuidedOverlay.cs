@@ -106,7 +106,8 @@ internal static class GuidedOverlay {
             title=Text(canvas,1040,95,34);subtitle=Text(canvas,1040,155,22);Set(-1);
             // Quiet (service) mode: no cue box or text, only the assistant symbol when something happens.
             if(Quiet){evas_object_hide(box);evas_object_hide(title);evas_object_hide(subtitle);}
-            icon=new AssistantIcon(canvas,1770,930,46);
+            // Top right corner, like all information cards (user preference: never at the bottom).
+            icon=new AssistantIcon(canvas,1835,90,46);
             // 10 fps: every frame repaints the full-screen SHM window in software, which competes with the capture loop.
             ecore_timer_add(0.1,IconCallback,IntPtr.Zero);
             evas_object_pass_events_set(window,1);evas_object_show(window);
