@@ -20,17 +20,10 @@ partial class EchoProbe {
  [DllImport("libc.so.6",SetLastError=true)] static extern int chmod(string path,uint mode);
  static void Check(int code,string action){if(code<0)throw new Exception(action+" "+code);}
  static int Main(string[] args){
-  if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();LivePlan.SelfTest();HaAssistant.SelfTest();Doorbell.SelfTest();Notifications.SelfTest();return 0;}
+  if(args.Length==1&&args[0]=="--selftest"){EchoDsp.SelfTest();GuidedPlan.SelfTest();LivePlan.SelfTest();HaAssistant.SelfTest();return 0;}
   if(args.Length==4&&args[0]=="--barge-sim")return BargeSimulation(args[1],args[2],args[3]);
-  if(args.Length==1&&args[0]=="--list-pipelines")return HaAssistant.ListPipelines();
-  // Design check on the computer: writes the notification and doorbell card art as raw ARGB files.
-  if(args.Length==2&&args[0]=="--card-preview"){foreach(var (name,w,h,acc,ly) in new[]{("info",640,140,new CardArt.Rgb(3,169,244),-1f),("unlock",640,140,new CardArt.Rgb(251,140,0),-1f),("bell",472,696,new CardArt.Rgb(255,179,0),48f)}){var px=CardArt.Card(w,h,acc,true,ly);var b=new byte[px.Length*4];Buffer.BlockCopy(px,0,b,0,b.Length);System.IO.File.WriteAllBytes(System.IO.Path.Combine(args[1],name+"-"+w+"x"+h+".argb"),b);}return 0;}
-  // Doorbell camera player test (separately approved; see CameraProbe).
-  if(args.Length==3&&args[0]=="--camera-test"){new Thread(()=>{Thread.Sleep(120000);Environment.Exit(124);}){IsBackground=true}.Start();return CameraProbe.Run(args[1],int.Parse(args[2]));}
   if(args.Length==4&&args[0]=="--ha-host-conversation")return HaAssistant.HostConversationTest(args[1],args[2],args[3]);
   if(args.Length==4&&args[0]=="--ha-host-test")return HaAssistant.HostTest(args[1],args[2],args[3]);
-  // Persistent service started by the helper; ends via the stop file or a signal, no fixed duration.
-  if(args.Length==1&&args[0]=="--service"){GuidedOverlay.Quiet=true;return GuidedOverlay.Run(Service);}
   // hack-my-tizen plugin "voice": no own overlay window, the symbol goes to the server's overlay core.
   if(args.Length==1&&args[0]=="--plugin"){if(!VoicePlugin.Active)return 2;GuidedOverlay.Remote=VoicePlugin.State;return Service(_=>{});}
   if(args.Length==1&&args[0]=="--live"){

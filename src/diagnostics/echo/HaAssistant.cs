@@ -91,65 +91,6 @@ sealed class HaAssistant {
    var list=new System.Collections.Generic.List<(string,string)>();foreach(var p in r.GetProperty("result").GetProperty("pipelines").EnumerateArray())list.Add((Str(p,"id"),Str(p,"name")));return list;
   },cancel.Token).GetAwaiter().GetResult();
  }
- // For the setup page: lists pipelines with the stored token, so the browser never needs it again.
- public static int ListPipelines(){
-  try{
-   var a=TryLoad(true);if(a==null)throw new Exception("no token stored");a.Resolve();
-   using var cancel=new CancellationTokenSource(10000);
-   var json=a.Session(async(send,receive)=>{
-    await send(new{id=1,type="assist_pipeline/pipeline/list"});var r=await receive();if(!r.GetProperty("success").GetBoolean())throw new Exception("pipelines not available");
-    var res=r.GetProperty("result");var list=new System.Collections.Generic.List<object>();
-    foreach(var p in res.GetProperty("pipelines").EnumerateArray())list.Add(new{id=Str(p,"id"),name=Str(p,"name"),stt_engine=Str(p,"stt_engine"),conversation_engine=Str(p,"conversation_engine"),tts_engine=Str(p,"tts_engine")});
-    return JsonSerializer.Serialize(new{pipelines=list,preferred_pipeline=Str(res,"preferred_pipeline")});
-   },cancel.Token).GetAwaiter().GetResult();
-   Console.WriteLine("HT_PIPELINES "+json);return 0;
-  }catch(Exception e){Console.WriteLine("HT_PIPELINES_ERROR "+e.Message);return 1;}
- }
- // Notifications and doorbell: follows the given entities over one long-lived websocket (subscribe_entities, no
- // admin rights needed). Reports the state ("s") and changed attributes ("a") of the initial and changed entries.
- public async Task WatchStates(System.Collections.Generic.List<string> entities,Action<string,string,System.Collections.Generic.IReadOnlyDictionary<string,string>> changed,CancellationToken cancel){
-  if(connectBase==null)Resolve();
-  static System.Collections.Generic.Dictionary<string,string> Attributes(JsonElement e){
-   if(!e.TryGetProperty("a",out var a)||a.ValueKind!=JsonValueKind.Object)return null;var d=new System.Collections.Generic.Dictionary<string,string>();
-   foreach(var p in a.EnumerateObject())d[p.Name]=p.Value.ValueKind==JsonValueKind.String?p.Value.GetString():p.Value.GetRawText();return d;}
-  static string State(JsonElement e)=>e.TryGetProperty("s",out var s)&&s.ValueKind==JsonValueKind.String?s.GetString():null;
-  await Session<int>(async(send,receive)=>{
-   await send(new{id=1,type="subscribe_entities",entity_ids=entities});
-   while(!cancel.IsCancellationRequested){
-    var m=await receive();
-    if(m.TryGetProperty("type",out var t)&&t.GetString()=="result"){if(!m.GetProperty("success").GetBoolean())throw new Exception("subscribe failed");continue;}
-    if(!m.TryGetProperty("event",out var ev))continue;
-    if(ev.TryGetProperty("a",out var add))foreach(var p in add.EnumerateObject())changed(p.Name,State(p.Value),Attributes(p.Value));
-    if(ev.TryGetProperty("c",out var change))foreach(var p in change.EnumerateObject())if(p.Value.TryGetProperty("+",out var plus))changed(p.Name,State(plus),Attributes(plus));
-   }
-   return 0;
-  },cancel);
- }
- public HttpClient CameraClient(){
-  if(connectBase==null)Resolve();
-  var http=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(10)};
-  http.DefaultRequestHeaders.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);return http;
- }
- // One camera snapshot scaled by HA/the camera to the display size (JPEG, at most 2 MB); null on a failed request.
- public async Task<byte[]> CameraSnapshot(HttpClient http,string camera,CancellationToken cancel){
-  if(!Regex.IsMatch(camera,@"^camera\.[a-z0-9_]{1,100}$"))throw new Exception("camera entity invalid");
-  using var r=await http.GetAsync(connectBase+"/api/camera_proxy/"+camera+"?width=640&height=360",cancel);
-  if(!r.IsSuccessStatusCode){await Task.Delay(500,cancel);return null;}
-  var data=await r.Content.ReadAsByteArrayAsync();return data.Length>0&&data.Length<2<<20?data:null;
- }
- // Live stream of a camera for the doorbell test: HA returns a tokenised HLS path that needs no bearer token.
- public static string CameraStream(string entity){
-  if(!Regex.IsMatch(entity??"",@"^camera\.[a-z0-9_]{1,100}$"))throw new Exception("camera entity invalid");
-  var a=TryLoad(true);if(a==null)throw new Exception("no token stored");a.Resolve();
-  using var cancel=new CancellationTokenSource(15000);
-  var path=a.Session(async(send,receive)=>{
-   await send(new{id=1,type="camera/stream",entity_id=entity,format="hls"});var r=await receive();
-   if(!r.GetProperty("success").GetBoolean())throw new Exception("camera stream not available");
-   return r.GetProperty("result").GetProperty("url").GetString();
-  },cancel.Token).GetAwaiter().GetResult();
-  if(!Regex.IsMatch(path,@"^/api/hls/[A-Za-z0-9._-]+/master_playlist\.m3u8$"))throw new Exception("unexpected stream URL");
-  return a.connectBase+path;
- }
  public void Prepare(){
   Resolve();
   using var cancel=new CancellationTokenSource(10000);

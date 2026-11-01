@@ -7,15 +7,15 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-// Persistent voice service (started and supervised by the helper): microphone and digital TV reference stay open,
-// AEC runs every 10 ms and the echo-cancelled 16 kHz track streams through a FIFO to the wake word app, which
-// reports hits in a small file. Each hit opens one request to Home Assistant (if configured); answers are played
-// with the running app ducked as set on the helper setup page. No cue text; only the assistant symbol is shown.
+// Voice service of the hack-my-tizen plugin "voice" (started and supervised by the server): microphone and digital
+// TV reference stay open, AEC runs every 10 ms and the echo-cancelled 16 kHz track streams through a FIFO to the wake
+// word app, which reports hits in a small file. Each hit opens one request to Home Assistant; answers are played with
+// the running app ducked as set in the plugin's settings. The assistant symbol is drawn by the server's overlay core.
 static class ServicePaths {
  public const string Stage="/home/owner/share/tmp/sdk_tools/";
  public const string Stream=Stage+"ht-wake-stream",Hits=Stage+"ht-wake-live-hits.txt";
- // Answer settings: written by the helper, or in plugin mode by the plugin from the server's settings.
- public static string Settings=>VoicePlugin.Active?VoicePlugin.SettingsFile:Stage+"ht-voice-settings.json";
+ // Answer settings: written by the voice plugin from the server's settings.
+ public static string Settings=>VoicePlugin.SettingsFile;
  // On-device diagnosis: on request the last 30 s of three tracks are written for the wake word app to score;
  // the app deletes them right away and reports scores only. No audio leaves the TV.
  public const string DiagRequest=Stage+"ht-voice-diag.request",DiagForApp=Stage+"ht-wake-diag.request",DiagAuto=Stage+"ht-voice-diag.auto";
@@ -95,11 +95,8 @@ partial class EchoProbe {
    OpenDevices(ref mic,ref reference,ref changed,1000000);
    HaAssistant assistant=null;
    // A failed preparation (e.g. Home Assistant not yet reachable after boot) is retried on the next hit.
-   try{assistant=VoicePlugin.Active?VoicePlugin.Prepare():HaAssistant.TryLoad();if(VoicePlugin.Active)VoicePlugin.Start();}catch(Exception e){lastError="assistant config: "+e.Message;Console.WriteLine("ASSISTANT_CONFIG_ERROR "+e.Message);}
+   try{assistant=VoicePlugin.Prepare();VoicePlugin.Start();}catch(Exception e){lastError="assistant config: "+e.Message;Console.WriteLine("ASSISTANT_CONFIG_ERROR "+e.Message);}
    try{assistant?.Prepare();if(assistant!=null)Console.WriteLine("ASSISTANT_PREPARED");}catch(Exception e){lastError="assistant: "+e.Message;Console.WriteLine("ASSISTANT_PREPARE_ERROR "+e.Message);}
-   // Doorbell camera picture on a ring (configured on the setup page; idle when switched off).
-   // Notifications and the doorbell belong to the homeassistant plugin when running as a plugin.
-   if(!VoicePlugin.Active){Doorbell.Start(assistant);Notifications.Start(assistant);}
    var fifo=new FifoWriter();if(File.Exists(ServicePaths.Hits))File.Delete(ServicePaths.Hits);
    var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new System.Collections.Generic.List<short>();var calibRef=new System.Collections.Generic.List<short>();
    // Lower load for continuous operation: resampler quality 3 is enough for an AEC reference, and the TV stage
@@ -222,7 +219,7 @@ partial class EchoProbe {
     var text=await assistant.RecognizeAsync(()=>Show(AssistantIcon.State.Thinking),limit.Token);
     Console.WriteLine("SERVICE_TEXT chars="+text.Length+" turn="+turn);
     if(text.Length==0){Console.WriteLine("SERVICE_NO_SPEECH");Show(AssistantIcon.State.Hidden);return;}
-    if(HaAssistant.IsStop(text)){Console.WriteLine("SERVICE_STOP_WORD");if(VoicePlugin.Active)VoicePlugin.HideDoorbell();else Doorbell.Hide();Show(AssistantIcon.State.Hidden);return;}
+    if(HaAssistant.IsStop(text)){Console.WriteLine("SERVICE_STOP_WORD");VoicePlugin.HideDoorbell();Show(AssistantIcon.State.Hidden);return;}
     Show(AssistantIcon.State.Thinking);
     var reply=await assistant.AskAsync(text,(DateTime.UtcNow-conversationAt).TotalMinutes<5?conversationId:null,limit.Token);
     if(!string.IsNullOrEmpty(reply.ConversationId)){conversationId=reply.ConversationId;conversationAt=DateTime.UtcNow;}
