@@ -141,6 +141,9 @@ internal static class GuidedOverlay {
     }
     private static int RestoreState(IntPtr serial){if((int)serial==hitSerial&&current>=0&&current<3)Set(current);return 0;}
     public static bool Quiet;
+    // For the camera test: runs an action on the EFL main loop (player display calls) and exposes the window.
+    public static IntPtr Window=>window;
+    public static void Invoke(Action action){Queue.Enqueue(action);ecore_main_loop_thread_safe_call_async(DispatchCallback,IntPtr.Zero);}
     private static void Set(int state){
         current=state;if(Quiet)return;
         string heading=state==-1?"TEST WIRD VORBEREITET":state==0?"BITTE STILL BLEIBEN":state==1?(Silent?"NICHTS SAGEN":"JETZT SPRECHEN"):state==2?"JETZT WIEDER STILL SEIN":state==3?"TEST BEENDET":"TEST ABGEBROCHEN";

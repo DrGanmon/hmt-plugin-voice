@@ -84,6 +84,19 @@ sealed class HaAssistant {
    Console.WriteLine("HT_PIPELINES "+json);return 0;
   }catch(Exception e){Console.WriteLine("HT_PIPELINES_ERROR "+e.Message);return 1;}
  }
+ // Live stream of a camera for the doorbell test: HA returns a tokenised HLS path that needs no bearer token.
+ public static string CameraStream(string entity){
+  if(!Regex.IsMatch(entity??"",@"^camera\.[a-z0-9_]{1,100}$"))throw new Exception("camera entity invalid");
+  var a=TryLoad(true);if(a==null)throw new Exception("no token stored");a.Resolve();
+  using var cancel=new CancellationTokenSource(15000);
+  var path=a.Session(async(send,receive)=>{
+   await send(new{id=1,type="camera/stream",entity_id=entity,format="hls"});var r=await receive();
+   if(!r.GetProperty("success").GetBoolean())throw new Exception("camera stream not available");
+   return r.GetProperty("result").GetProperty("url").GetString();
+  },cancel.Token).GetAwaiter().GetResult();
+  if(!Regex.IsMatch(path,@"^/api/hls/[A-Za-z0-9._-]+/master_playlist\.m3u8$"))throw new Exception("unexpected stream URL");
+  return a.connectBase+path;
+ }
  public void Prepare(){
   Resolve();
   using var cancel=new CancellationTokenSource(10000);
