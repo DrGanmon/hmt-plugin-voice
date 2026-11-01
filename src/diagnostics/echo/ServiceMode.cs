@@ -96,7 +96,7 @@ partial class EchoProbe {
    try{assistant=HaAssistant.TryLoad();}catch(Exception e){lastError="assistant config: "+e.Message;Console.WriteLine("ASSISTANT_CONFIG_ERROR "+e.Message);}
    try{assistant?.Prepare();if(assistant!=null)Console.WriteLine("ASSISTANT_PREPARED");}catch(Exception e){lastError="assistant: "+e.Message;Console.WriteLine("ASSISTANT_PREPARE_ERROR "+e.Message);}
    // Doorbell camera picture on a ring (configured on the setup page; idle when switched off).
-   Doorbell.Start(assistant);
+   Doorbell.Start(assistant);Notifications.Start(assistant);
    var fifo=new FifoWriter();if(File.Exists(ServicePaths.Hits))File.Delete(ServicePaths.Hits);
    var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new System.Collections.Generic.List<short>();var calibRef=new System.Collections.Generic.List<short>();
    // Lower load for continuous operation: resampler quality 3 is enough for an AEC reference, and the TV stage

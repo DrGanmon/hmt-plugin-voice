@@ -84,17 +84,22 @@ sealed class HaAssistant {
    Console.WriteLine("HT_PIPELINES "+json);return 0;
   }catch(Exception e){Console.WriteLine("HT_PIPELINES_ERROR "+e.Message);return 1;}
  }
- // Doorbell: follows one entity's state over a long-lived websocket (subscribe_entities, no admin rights needed).
- public async Task WatchState(string entity,Action<string> state,CancellationToken cancel){
+ // Notifications and doorbell: follows the given entities over one long-lived websocket (subscribe_entities, no
+ // admin rights needed). Reports the state ("s") and changed attributes ("a") of the initial and changed entries.
+ public async Task WatchStates(System.Collections.Generic.List<string> entities,Action<string,string,System.Collections.Generic.IReadOnlyDictionary<string,string>> changed,CancellationToken cancel){
   if(connectBase==null)Resolve();
+  static System.Collections.Generic.Dictionary<string,string> Attributes(JsonElement e){
+   if(!e.TryGetProperty("a",out var a)||a.ValueKind!=JsonValueKind.Object)return null;var d=new System.Collections.Generic.Dictionary<string,string>();
+   foreach(var p in a.EnumerateObject())d[p.Name]=p.Value.ValueKind==JsonValueKind.String?p.Value.GetString():p.Value.GetRawText();return d;}
+  static string State(JsonElement e)=>e.TryGetProperty("s",out var s)&&s.ValueKind==JsonValueKind.String?s.GetString():null;
   await Session<int>(async(send,receive)=>{
-   await send(new{id=1,type="subscribe_entities",entity_ids=new[]{entity}});
+   await send(new{id=1,type="subscribe_entities",entity_ids=entities});
    while(!cancel.IsCancellationRequested){
     var m=await receive();
     if(m.TryGetProperty("type",out var t)&&t.GetString()=="result"){if(!m.GetProperty("success").GetBoolean())throw new Exception("subscribe failed");continue;}
     if(!m.TryGetProperty("event",out var ev))continue;
-    if(ev.TryGetProperty("a",out var add)&&add.TryGetProperty(entity,out var e1)&&e1.TryGetProperty("s",out var s1))state(s1.GetString());
-    if(ev.TryGetProperty("c",out var change)&&change.TryGetProperty(entity,out var e2)&&e2.TryGetProperty("+",out var plus)&&plus.TryGetProperty("s",out var s2))state(s2.GetString());
+    if(ev.TryGetProperty("a",out var add))foreach(var p in add.EnumerateObject())changed(p.Name,State(p.Value),Attributes(p.Value));
+    if(ev.TryGetProperty("c",out var change))foreach(var p in change.EnumerateObject())if(p.Value.TryGetProperty("+",out var plus))changed(p.Name,State(plus),Attributes(plus));
    }
    return 0;
   },cancel);
