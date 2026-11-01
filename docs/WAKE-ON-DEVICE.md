@@ -629,3 +629,11 @@ Am TV (YouTube läuft): Dauer je Bild p50 61 → 43 ms, Bildabstand p50 75 → 4
 - Auffällig in derselben Messung: `enlightenment` (Fenstermanager) 65 % eines Kerns, am Vortag ≈ 3 %. Ursache offen (Bildschirminhalt/YouTube-Oberfläche? Overlay-Fenster des Sprachdienstes besteht seit Dienststart, bestand aber auch am Vortag).
 - Gegentest (freigegeben, YouTube Vollbild): `enlightenment` mit Sprachdienst 70 %, ohne Dienst (Overlay-Fenster geschlossen) 63 %, danach wieder mit Dienst 51 % eines Kerns. Das Overlay ist damit nicht die Ursache; YouTube unverändert (gleiche PID).
 - Zweiter Gegentest (freigegeben): `enlightenment` mit LED-Aufnahme 63 %, ohne 63 %, wieder mit 62 %. Auch die Aufnahme ist nicht die Ursache; die Last stammt aus dem Samsung-System selbst (seit dem TV-Neustart am 1.11.; am 31.10. abends ≈ 3 %).
+
+### Last nach dem Umbau auf hack-my-tizen (1.11., abends)
+
+Gemessen 1 Minute nach dem Einspielen (USER_HZ 250, 20 s, YouTube läuft): Server 0,4 % / 56 MB, Wake-Word-App 16,1 % /
+29 MB, Overlay-Kern 0,2 % / 29 MB, Sprachdienst 11,0 % / 33 MB, HaBridge 0,0 % / 21 MB, LED-Runner 10,5 % / 27 MB –
+zusammen 38 % eines Kerns und 195 MB. Die nicht nebenläufige Speicherbereinigung brachte keine messbare Einsparung.
+Der Server war direkt nach drei Paket-Installationen (Pakete werden im Speicher geprüft) größer als im Ruhezustand
+(vorher 34 MB); eine Messung im eingeschwungenen Zustand steht aus.
