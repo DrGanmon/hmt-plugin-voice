@@ -637,3 +637,14 @@ Gemessen 1 Minute nach dem Einspielen (USER_HZ 250, 20 s, YouTube läuft): Serve
 zusammen 38 % eines Kerns und 195 MB. Die nicht nebenläufige Speicherbereinigung brachte keine messbare Einsparung.
 Der Server war direkt nach drei Paket-Installationen (Pakete werden im Speicher geprüft) größer als im Ruhezustand
 (vorher 34 MB); eine Messung im eingeschwungenen Zustand steht aus.
+
+### Pegel-Schranke und kürzeres Echo-Filter (1.11., abends)
+
+- **Wake-Word-App 1.5.0:** `WakeGate` überspringt Mel/Embedding/Klassifikator, solange der Pegel (RMS je 80-ms-Block) des
+  echo-bereinigten Signals unter der Schwelle `wake_gate` liegt (voice-Einstellung, Standard 40, 0 = immer rechnen).
+  Die letzten 28 Blöcke (2,24 s) bleiben in einem Ring; bei Geräusch werden sie zuerst nachgerechnet, was Mel-Fenster
+  und 16 Embeddings exakt wie bei Dauerbetrieb wiederherstellt; nach 28 leisen Blöcken pausiert die Kette. Offline
+  (`WakeNativeProbe --gate-test`, Sprachprobe mit 5 s Rauschen davor/danach): Scores identisch (Abweichung 0), 56 %
+  der Blöcke gerechnet. Heartbeat meldet `active5s` (gerechneter Anteil) und `rms_max5s` zum Einstellen der Schwelle.
+- **Sprachdienst:** Echo-Filter der TV-Stufe 2400 statt 4800 Taps (150 statt 300 ms); die gemessene Verzögerung von
+  50–120 ms gleicht die Einmessung aus.

@@ -1,7 +1,7 @@
 {
  "id": "voice",
  "name": "Sprachassistent",
- "version": "1.3.1",
+ "version": "1.4.0",
  "api": 1,
  "depends": [
   "homeassistant"
@@ -72,6 +72,13 @@
    "max": 0.9,
    "default": 0.45,
    "label": "Schwelle während einer Antwort (für „… stopp“)"
+  },
+  "wake_gate": {
+   "type": "number",
+   "min": 0,
+   "max": 2000,
+   "default": 40,
+   "label": "Ruhe-Schwelle (Pegel; darunter pausiert die Erkennung, 0 = immer rechnen)"
   },
   "pipeline_id": {
    "type": "string",
