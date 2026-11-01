@@ -100,8 +100,8 @@ partial class EchoProbe {
    var fifo=new FifoWriter();if(File.Exists(ServicePaths.Hits))File.Delete(ServicePaths.Hits);
    var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new System.Collections.Generic.List<short>();var calibRef=new System.Collections.Generic.List<short>();
    // Lower load for continuous operation: resampler quality 3 is enough for an AEC reference, and the TV stage
-   // needs only a 150 ms tail (measured delay 50-120 ms is compensated by the alignment; was 300 ms, half the cost).
-   using var resampler=new EchoDsp.StreamResampler(48000,16000,3);using var echo=new EchoDsp.Canceller(2400);
+   // needs only a 300 ms tail because the delay is compensated by the alignment.
+   using var resampler=new EchoDsp.StreamResampler(48000,16000,3);using var echo=new EchoDsp.Canceller(4800);
    // Second stage: removes our own answer using the exact played samples as reference (barge-in), whatever path
    // the TV uses for it. Runs continuously; with no answer playing its reference is silence.
    using var echoOwn=new EchoDsp.Canceller();AnswerAudio.PublishReference=true;var playQ=new SampleQueue();var p=new short[160];var c2=new short[160];

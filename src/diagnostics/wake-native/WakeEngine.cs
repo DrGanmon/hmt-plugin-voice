@@ -91,36 +91,6 @@ partial class Program {
   }
   public void Dispose(){mel.Dispose();embedding.Dispose();classifier.Dispose();}
  }
- // Level gate: the feature chain (mostly the embedding model) is skipped while the echo-cancelled signal is quiet.
- // The last History chunks stay in a ring; when sound returns they are replayed first, which rebuilds the mel
- // window (76 frames) and the 16 embeddings exactly as continuous processing would have, so the start of a word is
- // not lost. After History quiet chunks the chain pauses again. gate<=0 processes everything.
- sealed class WakeGate {
-  public const int History=28;
-  readonly short[][] ring=new short[History][];int head,count,quietRun=History;
-  public long Seen,Processed;public double RmsSum,RmsMax;
-  public WakeGate(){for(int i=0;i<History;i++)ring[i]=new short[WakeEngine.Chunk];}
-  public float Process(WakeEngine engine,short[] chunk,double gate){
-   Seen++;Array.Copy(chunk,ring[head],chunk.Length);head=(head+1)%History;if(count<History)count++;
-   double sum=0;foreach(var v in chunk)sum+=v*(double)v;double rms=Math.Sqrt(sum/chunk.Length);RmsSum+=rms;RmsMax=Math.Max(RmsMax,rms);
-   if(gate<=0||rms>=gate){
-    if(quietRun>=History){float score=0;for(int i=0;i<count;i++){score=engine.Process(ring[(head-count+i+History)%History]);Processed++;}quietRun=0;return score;}
-    quietRun=0;Processed++;return engine.Process(chunk);
-   }
-   if(quietRun<History){quietRun++;Processed++;return engine.Process(chunk);}
-   return 0f;
-  }
-  public void ResetWindow(){Seen=Processed=0;RmsSum=RmsMax=0;}
- }
- // Offline check of the gate: same audio with and without gate, maximum score and share of processed chunks.
- static void GateTest(string pcmPath,double gate){
-  var bytes=File.ReadAllBytes(pcmPath);var samples=new short[bytes.Length/2];Buffer.BlockCopy(bytes,0,samples,0,samples.Length*2);
-  var ci=System.Globalization.CultureInfo.InvariantCulture;var chunk=new short[WakeEngine.Chunk];
-  using var plain=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");using var gated=new WakeEngine(ModelDirectory,"ok_nabu_v0.1.tflite");var g=new WakeGate();
-  float maxPlain=0,maxGated=0,maxDiff=0;
-  for(int start=0;start+WakeEngine.Chunk<=samples.Length;start+=WakeEngine.Chunk){Array.Copy(samples,start,chunk,0,chunk.Length);float a=plain.Process(chunk),b=g.Process(gated,chunk,gate);maxPlain=Math.Max(maxPlain,a);maxGated=Math.Max(maxGated,b);if(b>0)maxDiff=Math.Max(maxDiff,Math.Abs(a-b));}
-  Console.WriteLine("GATE_TEST gate="+gate.ToString(ci)+" chunks="+g.Seen+" processed="+g.Processed+" share="+(100.0*g.Processed/Math.Max(1,g.Seen)).ToString("0.0",ci)+"% max_plain="+maxPlain.ToString("0.0000",ci)+" max_gated="+maxGated.ToString("0.0000",ci)+" max_diff_when_processed="+maxDiff.ToString("0.000000",ci));
- }
  // Streams the signal `passes` times and prints per-chunk check values (first pass) plus timing statistics.
  // The same output on host and TV allows a cross-architecture comparison without transferring audio.
  static void Benchmark(string pcmPath,int passes){
@@ -191,14 +161,13 @@ partial class Program {
  // Bundled models are res/models/<id>_v0.1.tflite; an uploaded one is copied by the voice service to ht-wake-models/.
  const string SelectionPath="/home/owner/share/tmp/sdk_tools/ht-wake-model.json",UploadDir="/home/owner/share/tmp/sdk_tools/ht-wake-models/";
  static readonly string[] Bundled={"ok_nabu","hey_jarvis","alexa","hey_mycroft","hey_rhasspy"};
- sealed class Selection{public string Model="ok_nabu",Path;public float Threshold=0.7f,Answer=0.45f;public double Gate=0;}
+ sealed class Selection{public string Model="ok_nabu",Path;public float Threshold=0.7f,Answer=0.45f;}
  static Selection ReadSelection(){
   var s=new Selection();
   try{using var d=System.Text.Json.JsonDocument.Parse(File.ReadAllText(SelectionPath));var r=d.RootElement;
    if(r.TryGetProperty("model",out var m))s.Model=m.GetString();
    if(r.TryGetProperty("threshold",out var t)&&t.TryGetDouble(out double tv)&&tv>=0.2&&tv<=0.99)s.Threshold=(float)tv;
-   if(r.TryGetProperty("answer",out var a)&&a.TryGetDouble(out double av)&&av>=0.2&&av<=0.99)s.Answer=(float)av;
-   if(r.TryGetProperty("gate",out var gt)&&gt.TryGetDouble(out double gv)&&gv>=0&&gv<=5000)s.Gate=gv;}catch(Exception){}
+   if(r.TryGetProperty("answer",out var a)&&a.TryGetDouble(out double av)&&av>=0.2&&av<=0.99)s.Answer=(float)av;}catch(Exception){}
   if(s.Model!=null&&s.Model.StartsWith("custom:")&&System.Text.RegularExpressions.Regex.IsMatch(s.Model.Substring(7),@"^[a-z0-9_-]{1,40}\.tflite$")&&File.Exists(UploadDir+s.Model.Substring(7)))s.Path=UploadDir+s.Model.Substring(7);
   else{if(Array.IndexOf(Bundled,s.Model)<0)s.Model="ok_nabu";s.Path=s.Model+"_v0.1.tflite";}
   return s;
@@ -242,7 +211,7 @@ partial class Program {
  static void FollowStream(string streamPath=StreamPath){
   var ci=System.Globalization.CultureInfo.InvariantCulture;var hitsPath=Path.Combine(Path.GetDirectoryName(streamPath),"ht-wake-live-hits.txt");
   var selection=ReadSelection();var engine=new WakeEngine(ModelDirectory,selection.Path);Console.WriteLine("STREAM_FOLLOW xnnpack="+engine.Xnnpack+" model="+selection.Model);
-  long lastSelectionCheck=0;var selectionClock=Stopwatch.StartNew();var gate=new WakeGate();long gateSeen=0,gateProcessed=0;
+  long lastSelectionCheck=0;var selectionClock=Stopwatch.StartNew();
   // The selection is checked every 5 s; another model is loaded in place (no restart of the app).
   void CheckSelection(){if(selectionClock.ElapsedMilliseconds-lastSelectionCheck<5000)return;lastSelectionCheck=selectionClock.ElapsedMilliseconds;var next=ReadSelection();
    if(next.Path!=selection.Path){try{var loaded=new WakeEngine(ModelDirectory,next.Path);engine.Dispose();engine=loaded;Console.WriteLine("STREAM_MODEL "+next.Model);}catch(Exception e){Console.WriteLine("STREAM_MODEL_ERROR "+next.Model+" "+e.Message);next.Path=selection.Path;next.Model=selection.Model;}}
@@ -251,7 +220,7 @@ partial class Program {
   // Heartbeat also reports the highest score since the last one (diagnosis of near misses).
   float windowMax=0;long lastFlagCheck=-1000,answeringUntil=-1;
   float CurrentThreshold(){long now=heartbeat.ElapsedMilliseconds;if(now-lastFlagCheck>=250){lastFlagCheck=now;if(File.Exists(AnsweringPath))answeringUntil=now+1000;}return now<answeringUntil?selection.Answer:selection.Threshold;}
-  void Beat(){ScoreDiagnosis();CheckSelection();if(heartbeat.ElapsedMilliseconds-lastBeat<5000)return;lastBeat=heartbeat.ElapsedMilliseconds;try{File.WriteAllText(HeartbeatPath,DateTime.UtcNow.ToString("o",ci)+" chunks="+engine.Chunks+" hits="+hits+" max5s="+windowMax.ToString("0.000",ci)+" active5s="+(gate.Seen>gateSeen?(100.0*(gate.Processed-gateProcessed)/(gate.Seen-gateSeen)).ToString("0",ci):"-")+"% rms_max5s="+gate.RmsMax.ToString("0",ci));}catch(Exception){}windowMax=0;gateSeen=gate.Seen;gateProcessed=gate.Processed;gate.RmsMax=0;}
+  void Beat(){ScoreDiagnosis();CheckSelection();if(heartbeat.ElapsedMilliseconds-lastBeat<5000)return;lastBeat=heartbeat.ElapsedMilliseconds;try{File.WriteAllText(HeartbeatPath,DateTime.UtcNow.ToString("o",ci)+" chunks="+engine.Chunks+" hits="+hits+" max5s="+windowMax.ToString("0.000",ci));}catch(Exception){}windowMax=0;}
   while(!StopRequested()){
    Beat();
    int fd=File.Exists(streamPath)?open(streamPath,O_NONBLOCK):-1;
@@ -268,7 +237,7 @@ partial class Program {
       if(n>0){
        hadData=true;idle.Restart();Buffer.BlockCopy(incoming,0,bytes,filled,n);
        filled+=n;if(filled<bytes.Length)continue;filled=0;
-       Buffer.BlockCopy(bytes,0,chunk,0,bytes.Length);float score=gate.Process(engine,chunk,selection.Gate);double audioS=gate.Seen*0.08;windowMax=Math.Max(windowMax,score);
+       Buffer.BlockCopy(bytes,0,chunk,0,bytes.Length);float score=engine.Process(chunk);double audioS=engine.Chunks*0.08;windowMax=Math.Max(windowMax,score);
        float threshold=CurrentThreshold();
        if(score>=threshold&&audioS-lastHit>1.0){
         hits++;lastHit=audioS;Console.WriteLine("STREAM_HIT audio_s="+audioS.ToString("0.00",ci)+" score="+score.ToString("0.000",ci)+" threshold="+threshold.ToString("0.00",ci));

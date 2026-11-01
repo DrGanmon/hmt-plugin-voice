@@ -102,7 +102,6 @@ partial class Program {
   if(args.Length==2&&args[0]=="--follow-fifo"){FollowStream(args[1]);return 0;}
   if(args.Length==2&&args[0]=="--follow"){try{Follow(args[1],180);return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
   if(args.Length==2&&args[0]=="--mic"){try{ScoreMicrophone(args[1],"file");return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
-  if(args.Length==3&&args[0]=="--gate-test"){try{GateTest(args[1],double.Parse(args[2],System.Globalization.CultureInfo.InvariantCulture));return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
   if(args.Length==3&&args[0]=="--chain"){try{Chain(args[1],args[2]);return 0;}catch(Exception e){Console.WriteLine("ERROR "+e.GetType().Name+" "+e.Message);return 1;}}
   // --installed: load runtime, models and test signal from the installed test package while running in the
   // SDK context, to check whether one process could hold both the microphone and the wake word chain.

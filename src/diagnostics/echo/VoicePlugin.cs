@@ -15,13 +15,13 @@ static class VoicePlugin {
  public static volatile bool StopRequested;
  public static string SettingsFile=>Path.Combine(Environment.GetEnvironmentVariable("HMT_ROOT"),"data",Environment.GetEnvironmentVariable("HMT_PLUGIN")??"voice","ht-voice-settings.json");
  static readonly object[] UiSections=new object[]{
-  new{title="Aktivierungswort",fields=new[]{"wake_word","wake_threshold","wake_threshold_answer","wake_gate","wake_models"},hint="Fertige Wörter oder ein eigenes openWakeWord-Modell (.tflite). Die Wake-Word-App wechselt innerhalb weniger Sekunden."},
+  new{title="Aktivierungswort",fields=new[]{"wake_word","wake_threshold","wake_threshold_answer","wake_models"},hint="Fertige Wörter oder ein eigenes openWakeWord-Modell (.tflite). Die Wake-Word-App wechselt innerhalb weniger Sekunden."},
   new{title="Pipeline",fields=new[]{"pipeline_id"},hint="ID der Home-Assistant-Sprachpipeline (Einstellungen → Sprachassistenten). Die Verbindung kommt vom Plugin homeassistant."},
   new{title="Antwort",fields=new[]{"answer_volume","duck","duck_ratio","follow_up"},hint="Lautstärke der Antwort (0,2–1), Absenkung der laufenden App (0,05–0,9) und Folgefragen."}};
  static readonly object Ui=new{sections=UiSections};
  // Registers, writes the answer settings file the service reads per answer, and returns the HA client (or null).
  public static HaAssistant Prepare(){
-  hmt=new HmtClient("voice","service");hmt.Register("1.4.0",new[]{"wake","assist"},Ui);
+  hmt=new HmtClient("voice","service");hmt.Register("1.4.1",new[]{"wake","assist"},Ui);
   File.WriteAllText(SettingsFile,JsonSerializer.Serialize(new{duck=hmt.B("duck"),duck_ratio=hmt.N("duck_ratio",0.3),follow_up=hmt.S("follow_up","auto"),answer_volume=hmt.N("answer_volume",0.75)}));
   WriteWakeSelection();
   var ha=hmt.Call(HttpMethod.Get,"/hmt/v1/settings/homeassistant");
@@ -31,7 +31,7 @@ static class VoicePlugin {
   if(string.IsNullOrEmpty(url)||string.IsNullOrEmpty(haToken)){Console.WriteLine("HMT_VOICE no Home Assistant connection configured");return null;}
   var assistant=HaAssistant.FromValues(url,haToken,hmt.S("pipeline_id",""));
   // Pipelines of the connected Home Assistant as a selection list on the setup page (registered again with them).
-  try{var choices=assistant.Pipelines().Select(p=>new{value=p.id,label=p.name}).ToArray();hmt.Register("1.4.0",new[]{"wake","assist"},new{sections=UiSections,choices=new{pipeline_id=choices}});Console.WriteLine("HMT_PIPELINES "+choices.Length);}
+  try{var choices=assistant.Pipelines().Select(p=>new{value=p.id,label=p.name}).ToArray();hmt.Register("1.4.1",new[]{"wake","assist"},new{sections=UiSections,choices=new{pipeline_id=choices}});Console.WriteLine("HMT_PIPELINES "+choices.Length);}
   catch(Exception e){Console.WriteLine("HMT_PIPELINES_ERROR "+e.Message);}
   return assistant;
  }
@@ -46,7 +46,7 @@ static class VoicePlugin {
    else{Console.WriteLine("HMT_WAKE_MODEL missing "+file+", using ok_nabu");word="ok_nabu";}
   }
   var path=ServicePaths.Stage+"ht-wake-model.json";
-  File.WriteAllText(path,JsonSerializer.Serialize(new{model=word,threshold=hmt.N("wake_threshold",0.7),answer=hmt.N("wake_threshold_answer",0.45),gate=hmt.N("wake_gate",40)}));chmod(path,0x1a4);
+  File.WriteAllText(path,JsonSerializer.Serialize(new{model=word,threshold=hmt.N("wake_threshold",0.7),answer=hmt.N("wake_threshold_answer",0.45)}));chmod(path,0x1a4);
   Console.WriteLine("HMT_WAKE_MODEL "+word);
  }
  public static void State(AssistantIcon.State s)=>hmt.Fire("/hmt/v1/overlay/state",new{state=s.ToString().ToLowerInvariant()});
