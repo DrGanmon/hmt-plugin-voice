@@ -620,3 +620,10 @@ Nachher (App 1.3.2 und neuer Dienst, YouTube läuft, zwei Messungen à 20 s): **
 Am TV (YouTube läuft): Dauer je Bild p50 61 → 43 ms, Bildabstand p50 75 → 45 ms (statt ~13 jetzt ~20 Bilder/s), CPU der Aufnahme 61 % → 52 % eines Kerns, also je Bild etwa halb so viel CPU. Eigene Umrechnung nur noch ~2 ms; der Rest ist der Treiberaufruf `ppicapture` (26–55 ms). Weiterer Hebel: Bildrate begrenzen (`capture_fps`).
 
 **Korrektur der CPU-Angaben (31.10.):** Der TV-Kernel zählt mit `USER_HZ`/`CLK_TCK` = **250**, nicht 100. Alle oben aus `/proc/<pid>/stat` abgeleiteten Prozentwerte („% eines Kerns“) sind daher um den Faktor 2,5 zu hoch; die relativen Verbesserungen stimmen. Richtig: EchoProbe 30 % → 14 %, Wake-Word-App ~23 %, LED-Aufnahme 24 % → 20 % eines Kerns (bei ~13 → ~20 Bildern/s). Gesamtauslastung des TV mit laufender Wiedergabe: etwa 24–26 % von 4 Kernen; die drei eigenen Prozesse zusammen ≈ 0,58 Kerne, also gut die Hälfte der gesamten CPU-Last. Die Lastzahl ~16 ist kein CPU-Engpass, sondern wartende Prozesse (Speicherdruck, `reclaimd`, Swap).
+
+### LED-Ausgabe (1.11.)
+
+- Rohes RGB im JSON-Bildbefehl lehnt HyperHDR ab (`"error":"Unsupported image type"`); daher weiter PNG, aber ohne Komprimierung (stored deflate), mit tabellenbasierter CRC und blockweiser Adler-Prüfsumme: 1,8 → 0,39 ms je Bild, pixelgleich (am Rechner mit zlib geprüft). FlatBuffers kommt für SDR nicht in Frage, weil dort die PQ-LUT (Abschnitt 0) wirkt.
+- Ausgabe wartet per `SemaphoreSlim` auf neue Bilder statt alle 5 ms zu prüfen; Bestätigungen ohne JSON-Parser (`TryTan`); Statusdatei aus Bild- und Warteschleifen höchstens 1×/s.
+- Gemessen (USER_HZ 250 berücksichtigt, YouTube läuft): LED-Aufnahme **≈ 11 % eines Kerns** (vorher ≈ 20 %, davor ≈ 24 % bei nur 13 Bildern/s), ~20 Bilder/s, Ack 3 ms.
+- Auffällig in derselben Messung: `enlightenment` (Fenstermanager) 65 % eines Kerns, am Vortag ≈ 3 %. Ursache offen (Bildschirminhalt/YouTube-Oberfläche? Overlay-Fenster des Sprachdienstes besteht seit Dienststart, bestand aber auch am Vortag).
