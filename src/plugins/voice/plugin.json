@@ -4,6 +4,7 @@
  "version": "1.0.0",
  "api": 1,
  "depends": ["homeassistant"],
+ "uses_secrets": ["homeassistant/token"],
  "processes": [
   {"name": "service", "run": ["dotnet", "bin/EchoProbe.dll", "--plugin"], "restart": "always", "heartbeat": 90}
  ],

@@ -33,7 +33,8 @@ static class VoicePlugin {
   File.WriteAllText(SettingsFile,JsonSerializer.Serialize(new{duck=B("duck"),duck_ratio=N("duck_ratio",0.3),follow_up=S("follow_up","auto"),answer_volume=N("answer_volume",0.75)}));
   var ha=Call(HttpMethod.Get,"/hmt/v1/settings/homeassistant").GetAwaiter().GetResult();
   string url=ha.TryGetProperty("ha_url",out var u)?u.GetString():"",haToken=null;
-  try{haToken=File.ReadAllText(Path.Combine(root,"secrets","homeassistant","token")).Trim();}catch(Exception){}
+  // HA token through the server's secret broker (granted in the manifest: uses_secrets homeassistant/token).
+  try{haToken=Call(HttpMethod.Get,"/hmt/v1/secrets/homeassistant/token").GetAwaiter().GetResult().GetProperty("value").GetString();}catch(Exception e){Console.WriteLine("HMT_SECRET "+e.Message);}
   if(string.IsNullOrEmpty(url)||string.IsNullOrEmpty(haToken)){Console.WriteLine("HMT_VOICE no Home Assistant connection configured");return null;}
   return HaAssistant.FromValues(url,haToken,S("pipeline_id",""));
  }
@@ -48,7 +49,7 @@ static class VoicePlugin {
   new Thread(()=>{while(true){try{var r=Call(HttpMethod.Get,"/hmt/v1/events?since="+since+"&wait=25").GetAwaiter().GetResult();since=r.GetProperty("last").GetInt64();
    foreach(var e in r.GetProperty("events").EnumerateArray()){var type=e.GetProperty("type").GetString();var src=e.GetProperty("source").GetString();
     // Own settings or the HA connection (homeassistant plugin) changed: restart with the new configuration.
-    if(type=="settings.changed"||(src=="homeassistant"&&type=="homeassistant.registered")){Console.WriteLine("HMT_RESTART "+type);StopRequested=true;return;}}}
+    if(type=="settings.changed"||type=="secrets.changed"||(src=="homeassistant"&&type=="homeassistant.registered")){Console.WriteLine("HMT_RESTART "+type);StopRequested=true;return;}}}
    catch(Exception e){if(e.Message.StartsWith("server 401")){StopRequested=true;return;}Thread.Sleep(5000);}}}){IsBackground=true,Name="hmt-events"}.Start();
   // Wake word app watchdog: its heartbeat file is written every 5 s while it follows the stream.
   new Thread(()=>{DateTime last=DateTime.MinValue;Thread.Sleep(15000);while(!StopRequested){Thread.Sleep(5000);
