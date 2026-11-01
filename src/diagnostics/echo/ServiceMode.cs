@@ -95,6 +95,8 @@ partial class EchoProbe {
    // A failed preparation (e.g. Home Assistant not yet reachable after boot) is retried on the next hit.
    try{assistant=HaAssistant.TryLoad();}catch(Exception e){lastError="assistant config: "+e.Message;Console.WriteLine("ASSISTANT_CONFIG_ERROR "+e.Message);}
    try{assistant?.Prepare();if(assistant!=null)Console.WriteLine("ASSISTANT_PREPARED");}catch(Exception e){lastError="assistant: "+e.Message;Console.WriteLine("ASSISTANT_PREPARE_ERROR "+e.Message);}
+   // Doorbell camera picture on a ring (configured on the setup page; idle when switched off).
+   Doorbell.Start(assistant);
    var fifo=new FifoWriter();if(File.Exists(ServicePaths.Hits))File.Delete(ServicePaths.Hits);
    var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new System.Collections.Generic.List<short>();var calibRef=new System.Collections.Generic.List<short>();
    // Lower load for continuous operation: resampler quality 3 is enough for an AEC reference, and the TV stage
@@ -217,7 +219,7 @@ partial class EchoProbe {
     var text=await assistant.RecognizeAsync(()=>Show(AssistantIcon.State.Thinking),limit.Token);
     Console.WriteLine("SERVICE_TEXT chars="+text.Length+" turn="+turn);
     if(text.Length==0){Console.WriteLine("SERVICE_NO_SPEECH");Show(AssistantIcon.State.Hidden);return;}
-    if(HaAssistant.IsStop(text)){Console.WriteLine("SERVICE_STOP_WORD");Show(AssistantIcon.State.Hidden);return;}
+    if(HaAssistant.IsStop(text)){Console.WriteLine("SERVICE_STOP_WORD");Doorbell.Hide();Show(AssistantIcon.State.Hidden);return;}
     Show(AssistantIcon.State.Thinking);
     var reply=await assistant.AskAsync(text,(DateTime.UtcNow-conversationAt).TotalMinutes<5?conversationId:null,limit.Token);
     if(!string.IsNullOrEmpty(reply.ConversationId)){conversationId=reply.ConversationId;conversationAt=DateTime.UtcNow;}

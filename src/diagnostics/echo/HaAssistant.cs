@@ -84,6 +84,33 @@ sealed class HaAssistant {
    Console.WriteLine("HT_PIPELINES "+json);return 0;
   }catch(Exception e){Console.WriteLine("HT_PIPELINES_ERROR "+e.Message);return 1;}
  }
+ // Doorbell: follows one entity's state over a long-lived websocket (subscribe_entities, no admin rights needed).
+ public async Task WatchState(string entity,Action<string> state,CancellationToken cancel){
+  if(connectBase==null)Resolve();
+  await Session<int>(async(send,receive)=>{
+   await send(new{id=1,type="subscribe_entities",entity_ids=new[]{entity}});
+   while(!cancel.IsCancellationRequested){
+    var m=await receive();
+    if(m.TryGetProperty("type",out var t)&&t.GetString()=="result"){if(!m.GetProperty("success").GetBoolean())throw new Exception("subscribe failed");continue;}
+    if(!m.TryGetProperty("event",out var ev))continue;
+    if(ev.TryGetProperty("a",out var add)&&add.TryGetProperty(entity,out var e1)&&e1.TryGetProperty("s",out var s1))state(s1.GetString());
+    if(ev.TryGetProperty("c",out var change)&&change.TryGetProperty(entity,out var e2)&&e2.TryGetProperty("+",out var plus)&&plus.TryGetProperty("s",out var s2))state(s2.GetString());
+   }
+   return 0;
+  },cancel);
+ }
+ public HttpClient CameraClient(){
+  if(connectBase==null)Resolve();
+  var http=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(10)};
+  http.DefaultRequestHeaders.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",token);return http;
+ }
+ // One camera snapshot scaled by HA/the camera to the display size (JPEG, at most 2 MB); null on a failed request.
+ public async Task<byte[]> CameraSnapshot(HttpClient http,string camera,CancellationToken cancel){
+  if(!Regex.IsMatch(camera,@"^camera\.[a-z0-9_]{1,100}$"))throw new Exception("camera entity invalid");
+  using var r=await http.GetAsync(connectBase+"/api/camera_proxy/"+camera+"?width=640&height=360",cancel);
+  if(!r.IsSuccessStatusCode){await Task.Delay(500,cancel);return null;}
+  var data=await r.Content.ReadAsByteArrayAsync();return data.Length>0&&data.Length<2<<20?data:null;
+ }
  // Live stream of a camera for the doorbell test: HA returns a tokenised HLS path that needs no bearer token.
  public static string CameraStream(string entity){
   if(!Regex.IsMatch(entity??"",@"^camera\.[a-z0-9_]{1,100}$"))throw new Exception("camera entity invalid");
