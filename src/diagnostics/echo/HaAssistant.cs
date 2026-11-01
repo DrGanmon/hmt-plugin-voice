@@ -83,6 +83,14 @@ sealed class HaAssistant {
    var line=p.StandardOutput.ReadLine()??"";p.WaitForExit(3000);var addr=line.Split(' ',StringSplitOptions.RemoveEmptyEntries).Length>0?line.Split(' ',StringSplitOptions.RemoveEmptyEntries)[0]:null;
    return addr!=null&&System.Net.IPAddress.TryParse(addr,out var ip)&&ip.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork?addr:null;}catch(Exception){return null;}
  }
+ // Plugin mode: the pipelines of the connected Home Assistant (id, name) for the selection on the setup page.
+ public System.Collections.Generic.List<(string id,string name)> Pipelines(){
+  if(connectBase==null)Resolve();using var cancel=new CancellationTokenSource(10000);
+  return Session(async(send,receive)=>{
+   await send(new{id=1,type="assist_pipeline/pipeline/list"});var r=await receive();if(!r.GetProperty("success").GetBoolean())throw new Exception("pipelines not available");
+   var list=new System.Collections.Generic.List<(string,string)>();foreach(var p in r.GetProperty("result").GetProperty("pipelines").EnumerateArray())list.Add((Str(p,"id"),Str(p,"name")));return list;
+  },cancel.Token).GetAwaiter().GetResult();
+ }
  // For the setup page: lists pipelines with the stored token, so the browser never needs it again.
  public static int ListPipelines(){
   try{

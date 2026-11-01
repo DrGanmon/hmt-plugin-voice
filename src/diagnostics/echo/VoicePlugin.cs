@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -13,13 +14,14 @@ static class VoicePlugin {
  public static bool Active=>HmtClient.Active;
  public static volatile bool StopRequested;
  public static string SettingsFile=>Path.Combine(Environment.GetEnvironmentVariable("HMT_ROOT"),"data",Environment.GetEnvironmentVariable("HMT_PLUGIN")??"voice","ht-voice-settings.json");
- static readonly object Ui=new{sections=new object[]{
+ static readonly object[] UiSections=new object[]{
   new{title="Aktivierungswort",fields=new[]{"wake_word","wake_threshold","wake_threshold_answer","wake_models"},hint="Fertige Wörter oder ein eigenes openWakeWord-Modell (.tflite). Die Wake-Word-App wechselt innerhalb weniger Sekunden."},
   new{title="Pipeline",fields=new[]{"pipeline_id"},hint="ID der Home-Assistant-Sprachpipeline (Einstellungen → Sprachassistenten). Die Verbindung kommt vom Plugin homeassistant."},
-  new{title="Antwort",fields=new[]{"answer_volume","duck","duck_ratio","follow_up"},hint="Lautstärke der Antwort (0,2–1), Absenkung der laufenden App (0,05–0,9) und Folgefragen."}}};
+  new{title="Antwort",fields=new[]{"answer_volume","duck","duck_ratio","follow_up"},hint="Lautstärke der Antwort (0,2–1), Absenkung der laufenden App (0,05–0,9) und Folgefragen."}};
+ static readonly object Ui=new{sections=UiSections};
  // Registers, writes the answer settings file the service reads per answer, and returns the HA client (or null).
  public static HaAssistant Prepare(){
-  hmt=new HmtClient("voice","service");hmt.Register("1.2.0",new[]{"wake","assist"},Ui);
+  hmt=new HmtClient("voice","service");hmt.Register("1.3.0",new[]{"wake","assist"},Ui);
   File.WriteAllText(SettingsFile,JsonSerializer.Serialize(new{duck=hmt.B("duck"),duck_ratio=hmt.N("duck_ratio",0.3),follow_up=hmt.S("follow_up","auto"),answer_volume=hmt.N("answer_volume",0.75)}));
   WriteWakeSelection();
   var ha=hmt.Call(HttpMethod.Get,"/hmt/v1/settings/homeassistant");
@@ -27,7 +29,11 @@ static class VoicePlugin {
   // HA token through the server's secret broker (granted in the manifest: uses_secrets homeassistant/token).
   try{haToken=hmt.Secret("homeassistant","token");}catch(Exception e){Console.WriteLine("HMT_SECRET "+e.Message);}
   if(string.IsNullOrEmpty(url)||string.IsNullOrEmpty(haToken)){Console.WriteLine("HMT_VOICE no Home Assistant connection configured");return null;}
-  return HaAssistant.FromValues(url,haToken,hmt.S("pipeline_id",""));
+  var assistant=HaAssistant.FromValues(url,haToken,hmt.S("pipeline_id",""));
+  // Pipelines of the connected Home Assistant as a selection list on the setup page (registered again with them).
+  try{var choices=assistant.Pipelines().Select(p=>new{value=p.id,label=p.name}).ToArray();hmt.Register("1.3.0",new[]{"wake","assist"},new{sections=UiSections,choices=new{pipeline_id=choices}});Console.WriteLine("HMT_PIPELINES "+choices.Length);}
+  catch(Exception e){Console.WriteLine("HMT_PIPELINES_ERROR "+e.Message);}
+  return assistant;
  }
  [System.Runtime.InteropServices.DllImport("libc.so.6")] static extern int chmod(string path,uint mode);
  // Wake word selection for the wake word app (app context): bundled id or an uploaded model, copied into a folder
