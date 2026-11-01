@@ -1,7 +1,7 @@
 {
  "id": "voice",
  "name": "Sprachassistent",
- "version": "1.0.0",
+ "version": "1.1.0",
  "api": 1,
  "depends": ["homeassistant"],
  "uses_secrets": ["homeassistant/token"],
