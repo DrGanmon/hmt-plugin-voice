@@ -55,6 +55,12 @@ sealed class HaAssistant {
  public const string MetaPath="/home/owner/share/tmp/sdk_tools/ht-assistant-meta.json";
  // The token comes from the 0600 file of the SDK user; address and pipeline from the non-secret metadata the helper
  // can change without the token (fallback: older combined file). pipelineOptional allows listing pipelines.
+ // Plugin mode: address and token from the homeassistant plugin, pipeline from the voice plugin's settings.
+ public static HaAssistant FromValues(string url,string tok,string id){
+  url=(url??"").TrimEnd('/');id??="";
+  if(!Regex.IsMatch(url,@"^https?://[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")||!Regex.IsMatch(tok??"",@"^[A-Za-z0-9._-]{20,512}$")||!(id.Length==0||Regex.IsMatch(id,@"^[A-Za-z0-9]{1,64}$")))throw new Exception("assistant config invalid");
+  return new HaAssistant(url,tok,id);
+ }
  public static HaAssistant TryLoad(bool pipelineOptional=false){
   if(!File.Exists(ConfigPath))return null;
   string url,tok,id;
@@ -68,7 +74,14 @@ sealed class HaAssistant {
   var uri=new Uri(baseUrl);string host=uri.Host;connectBase=baseUrl;
   if(System.Net.IPAddress.TryParse(host,out _))return;
   try{var ip=Array.Find(System.Net.Dns.GetHostAddresses(host),a=>a.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork);if(ip==null)throw new Exception("no IPv4");connectBase=uri.Scheme+"://"+ip+":"+uri.Port;Console.WriteLine("HA_RESOLVE dns "+ip);}
+  catch(Exception) when(Getent(host)!=null){var g=Getent(host);connectBase=uri.Scheme+"://"+g+":"+uri.Port;Console.WriteLine("HA_RESOLVE getent "+g);}
   catch(Exception e){var env=Environment.GetEnvironmentVariable("HT_HA_ADDRESS");if(env==null||!System.Net.IPAddress.TryParse(env.Trim(),out var fallback))throw new Exception("cannot resolve "+host+" ("+e.GetType().Name+")");connectBase=uri.Scheme+"://"+fallback+":"+uri.Port;Console.WriteLine("HA_RESOLVE fallback "+fallback);}
+ }
+ // .local names: dotnet on the TV cannot resolve them, getent can (no helper-provided address in plugin mode).
+ static string Getent(string host){
+  try{var p=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/getent","hosts "+host){RedirectStandardOutput=true,UseShellExecute=false});
+   var line=p.StandardOutput.ReadLine()??"";p.WaitForExit(3000);var addr=line.Split(' ',StringSplitOptions.RemoveEmptyEntries).Length>0?line.Split(' ',StringSplitOptions.RemoveEmptyEntries)[0]:null;
+   return addr!=null&&System.Net.IPAddress.TryParse(addr,out var ip)&&ip.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork?addr:null;}catch(Exception){return null;}
  }
  // For the setup page: lists pipelines with the stored token, so the browser never needs it again.
  public static int ListPipelines(){

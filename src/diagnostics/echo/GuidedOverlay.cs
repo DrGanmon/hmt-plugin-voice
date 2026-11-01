@@ -13,7 +13,10 @@ internal static class GuidedOverlay {
     // Assistant status symbol (listening/thinking/answering/error) bottom right, animated on the main loop.
     static AssistantIcon icon;static readonly System.Diagnostics.Stopwatch iconClock=System.Diagnostics.Stopwatch.StartNew();
     private static int IconTick(IntPtr data){icon?.Tick(iconClock.Elapsed.TotalSeconds);return 1;}
+    // Plugin mode: the overlay core of the server draws the symbol.
+    public static Action<AssistantIcon.State> Remote;
     public static void ShowState(AssistantIcon.State state){
+        if(Remote!=null){Remote(state);return;}
         Queue.Enqueue(()=>{icon?.Set(state,iconClock.Elapsed.TotalSeconds);});ecore_main_loop_thread_safe_call_async(DispatchCallback,IntPtr.Zero);
     }
     [DllImport("libelementary.so.1", CallingConvention = CallingConvention.Cdecl)]

@@ -13,7 +13,9 @@ using System.Threading.Tasks;
 // with the running app ducked as set on the helper setup page. No cue text; only the assistant symbol is shown.
 static class ServicePaths {
  public const string Stage="/home/owner/share/tmp/sdk_tools/";
- public const string Stream=Stage+"ht-wake-stream",Hits=Stage+"ht-wake-live-hits.txt",Settings=Stage+"ht-voice-settings.json";
+ public const string Stream=Stage+"ht-wake-stream",Hits=Stage+"ht-wake-live-hits.txt";
+ // Answer settings: written by the helper, or in plugin mode by the plugin from the server's settings.
+ public static string Settings=>VoicePlugin.Active?VoicePlugin.SettingsFile:Stage+"ht-voice-settings.json";
  // On-device diagnosis: on request the last 30 s of three tracks are written for the wake word app to score;
  // the app deletes them right away and reports scores only. No audio leaves the TV.
  public const string DiagRequest=Stage+"ht-voice-diag.request",DiagForApp=Stage+"ht-wake-diag.request",DiagAuto=Stage+"ht-voice-diag.auto";
@@ -93,10 +95,11 @@ partial class EchoProbe {
    OpenDevices(ref mic,ref reference,ref changed,1000000);
    HaAssistant assistant=null;
    // A failed preparation (e.g. Home Assistant not yet reachable after boot) is retried on the next hit.
-   try{assistant=HaAssistant.TryLoad();}catch(Exception e){lastError="assistant config: "+e.Message;Console.WriteLine("ASSISTANT_CONFIG_ERROR "+e.Message);}
+   try{assistant=VoicePlugin.Active?VoicePlugin.Prepare():HaAssistant.TryLoad();if(VoicePlugin.Active)VoicePlugin.Start();}catch(Exception e){lastError="assistant config: "+e.Message;Console.WriteLine("ASSISTANT_CONFIG_ERROR "+e.Message);}
    try{assistant?.Prepare();if(assistant!=null)Console.WriteLine("ASSISTANT_PREPARED");}catch(Exception e){lastError="assistant: "+e.Message;Console.WriteLine("ASSISTANT_PREPARE_ERROR "+e.Message);}
    // Doorbell camera picture on a ring (configured on the setup page; idle when switched off).
-   Doorbell.Start(assistant);Notifications.Start(assistant);
+   // Notifications and the doorbell belong to the homeassistant plugin when running as a plugin.
+   if(!VoicePlugin.Active){Doorbell.Start(assistant);Notifications.Start(assistant);}
    var fifo=new FifoWriter();if(File.Exists(ServicePaths.Hits))File.Delete(ServicePaths.Hits);
    var micQ=new SampleQueue();var refQ=new SampleQueue();var calibMic=new System.Collections.Generic.List<short>();var calibRef=new System.Collections.Generic.List<short>();
    // Lower load for continuous operation: resampler quality 3 is enough for an AEC reference, and the TV stage
@@ -117,7 +120,7 @@ partial class EchoProbe {
    reader.Start();readerRef=reader;bool resynced=false;
    Console.WriteLine("SERVICE_STARTED assistant="+(assistant!=null));Console.Out.Flush();WriteStatus(true);
    try{
-    while(!File.Exists(ServicePaths.Stop)&&!File.Exists(ServicePaths.SharedStop)){
+    while(!File.Exists(ServicePaths.Stop)&&!File.Exists(ServicePaths.SharedStop)&&!VoicePlugin.StopRequested){
      bool received=false;
      for(int items=0;items<40&&reader.Items.TryDequeue(out var item);items++){
       // Devices were restarted: drop queued audio and realign with the known delay once both have data again.
@@ -219,7 +222,7 @@ partial class EchoProbe {
     var text=await assistant.RecognizeAsync(()=>Show(AssistantIcon.State.Thinking),limit.Token);
     Console.WriteLine("SERVICE_TEXT chars="+text.Length+" turn="+turn);
     if(text.Length==0){Console.WriteLine("SERVICE_NO_SPEECH");Show(AssistantIcon.State.Hidden);return;}
-    if(HaAssistant.IsStop(text)){Console.WriteLine("SERVICE_STOP_WORD");Doorbell.Hide();Show(AssistantIcon.State.Hidden);return;}
+    if(HaAssistant.IsStop(text)){Console.WriteLine("SERVICE_STOP_WORD");if(VoicePlugin.Active)VoicePlugin.HideDoorbell();else Doorbell.Hide();Show(AssistantIcon.State.Hidden);return;}
     Show(AssistantIcon.State.Thinking);
     var reply=await assistant.AskAsync(text,(DateTime.UtcNow-conversationAt).TotalMinutes<5?conversationId:null,limit.Token);
     if(!string.IsNullOrEmpty(reply.ConversationId)){conversationId=reply.ConversationId;conversationAt=DateTime.UtcNow;}

@@ -31,6 +31,8 @@ partial class EchoProbe {
   if(args.Length==4&&args[0]=="--ha-host-test")return HaAssistant.HostTest(args[1],args[2],args[3]);
   // Persistent service started by the helper; ends via the stop file or a signal, no fixed duration.
   if(args.Length==1&&args[0]=="--service"){GuidedOverlay.Quiet=true;return GuidedOverlay.Run(Service);}
+  // hack-my-tizen plugin "voice": no own overlay window, the symbol goes to the server's overlay core.
+  if(args.Length==1&&args[0]=="--plugin"){if(!VoicePlugin.Active)return 2;GuidedOverlay.Remote=VoicePlugin.State;return Service(_=>{});}
   if(args.Length==1&&args[0]=="--live"){
    new Thread(()=>{Thread.Sleep(LivePlan.DurationMs+90000);Environment.Exit(124);}){IsBackground=true}.Start();
    return GuidedOverlay.Run(Live);

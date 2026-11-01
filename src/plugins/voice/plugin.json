@@ -1,0 +1,20 @@
+{
+ "id": "voice",
+ "name": "Sprachassistent",
+ "version": "1.0.0",
+ "api": 1,
+ "depends": ["homeassistant"],
+ "processes": [
+  {"name": "service", "run": ["dotnet", "bin/EchoProbe.dll", "--plugin"], "restart": "always", "heartbeat": 90}
+ ],
+ "apps": [
+  {"tpk": "app/wake.tpk", "id": "org.example.htwake.Probe", "package": "org.example.htwake", "launch": "never"}
+ ],
+ "settings": {
+  "pipeline_id": {"type": "string", "pattern": "^[A-Za-z0-9]{1,64}$", "default": "", "label": "Sprach-Pipeline (ID)"},
+  "duck": {"type": "bool", "default": true, "label": "Laufende App während der Antwort leiser"},
+  "duck_ratio": {"type": "number", "min": 0.05, "max": 0.9, "default": 0.3, "label": "Absenkung auf"},
+  "follow_up": {"type": "enum", "values": ["auto", "always", "off"], "default": "auto", "label": "Folgefrage ohne Aktivierungswort"},
+  "answer_volume": {"type": "number", "min": 0.2, "max": 1, "default": 0.75, "label": "Lautstärke der Antwort"}
+ }
+}
