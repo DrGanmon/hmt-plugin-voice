@@ -32,19 +32,66 @@ KI-Agent und Antwort über die gewählte Home-Assistant-Pipeline.
 | `docs/` | Mikrofon, Tonkanäle, AEC, Standby, private Samsung-Schnittstellen, Wake-Word auf dem TV |
 | `sdk/` | Submodul **hmt-sdk** (Plugin-Client, Overlay-Symbol, Bau- und Signierwerkzeuge, Commit-Schutz) |
 
-## Bauen und testen
+## Abhängigkeiten
 
-Voraussetzung ist der hack-my-tizen-Arbeitsordner mit `private/`, `local/` und `dist/` (README von hmt-sdk). Die
-TFLite-Laufzeit für ARMv7 und die openWakeWord-Modelle liegen unter `local/wake-build/` und `local/wake-research/`
-(`docs/WAKE-ON-DEVICE.md`).
+- **hmt-sdk** als Submodul `sdk/` (Plugin-Client, Overlay-Symbol, Bau- und Signierwerkzeuge).
+- **Zur Laufzeit:**
+  - hack-my-tizen-server (API 1, mit Overlay-Kern);
+  - das Plugin **homeassistant**: Abhängigkeit im Manifest, von dort kommen HA-Adresse und Token
+    (`uses_secrets: homeassistant/token`);
+  - Home Assistant mit einer Assist-Pipeline (Spracherkennung, Agent, Sprachausgabe).
+- **Im Paket enthalten:** die Wake-Word-App `org.example.htwake` (TPK); der Server installiert sie mit.
+
+## Voraussetzungen zum Bauen
+
+- Linux x64, **Python 3** mit `cryptography`, **Node.js** (Paketprüfung).
+- **.NET SDK** (getestet 8.0.427) unter `local/toolchain/dotnet/` oder im PATH, NuGet-Cache unter `local/nuget/` mit den
+  .NET-3.1-Referenzpaketen; der Bau läuft offline (`sdk/config/NuGet.offline.config`).
+- **Arbeitsordner** mit `private/`, `local/` und `dist/` (README von hmt-sdk).
+- **Plugin-Signierschlüssel** `private/signing/plugin-signing.pem`, einmalig mit
+  `python3 sdk/tools/build_plugin.py --init-key` angelegt. Der Server muss mit dem passenden öffentlichen Schlüssel
+  gebaut sein, sonst lehnt er das Paket ab.
+- Für die Paketprüfung beim Bau: `hack-my-tizen-server` im Arbeitsordner daneben (sonst `SKIP verify`).
+- **Tizen-Signatur für die Wake-Word-App:** Autorzertifikat und UI-Distributorzertifikat samt Kennwortdateien,
+  eingetragen in `private/settings.json` (wie beim Server, siehe dessen README).
+- **TFLite-C-Laufzeit für ARMv7** (TensorFlow Lite 2.15 mit XNNPACK) unter `local/build/wake-native-xnnpack/`.
+  Sie wird einmalig gebaut, mit einer isolierten Debian-Cross-Toolchain, ohne Systeminstallation
+  (`docs/WAKE-ON-DEVICE.md`):
+
+  ```sh
+  python3 tools/prepare_wake_toolchain.py --qemu
+  python3 tools/build_wake_runtime.py --xnnpack
+  python3 tools/check_wake_runtime.py --xnnpack
+  ```
+- **Modelle:**
+  - openWakeWord-Merkmalsmodelle (Mel, Embedding) und `ok_nabu_v0.1.tflite` unter `local/build/wake-native/`;
+  - die weiteren Aktivierungswörter unter `local/wake-research/models/`;
+  - Bezugsquellen stehen im Paket in `res/licenses/MODEL-SOURCES.txt`.
+- **Testsignal** `local/wake-ref/run/signal.pcm` aus `python3 tools/wake_compare.py`. Es ist synthetisch, keine
+  Aufnahme.
+
+## Bauen und testen
 
 ```sh
 git submodule update --init
 python3 sdk/tools/git_guard.py --install   # Commit-Schutz
-make build    # Wake-Word-App (dist/…-ui-xnnpack.tpk) und local/plugins/voice-<version>.hmtp
+make build    # dist/HyperTizen-Native-Model-Test-ui-xnnpack.tpk und local/plugins/voice-<version>.hmtp
 make test     # Selbsttest des gebauten Sprachdienstes
 ```
 
-Installiert wird das Paket auf `http://<TV-IP>:8097/hmt` (Tab „Kern“ → Plugin installieren). Es bringt die
-Wake-Word-App mit. Alle Eingriffe am TV nur nach den Regeln in `AGENTS.md`. Zeitgesteuerte Sprachtests nur mit
-sichtbaren Overlay-Hinweisen.
+`make build` baut immer zuerst die Wake-Word-App, damit das Paket nie eine ältere App enthält. Installiert wird das
+Paket auf `http://<TV-IP>:8097/hmt` (Tab „Kern“ → Plugin installieren); es bringt die Wake-Word-App mit. Alle
+Eingriffe am TV nur nach den Regeln in `AGENTS.md`. Zeitgesteuerte Sprachtests nur mit sichtbaren Overlay-Hinweisen.
+
+## Herkunft und Lizenzen Dritter
+
+- **openWakeWord** (<https://github.com/dscripka/openWakeWord>, Code Apache-2.0): `src/wake-app/WakeEngine.cs`
+  bildet dessen Merkmalskette nach (Mel → Embedding → Klassifikator, Version 0.6.0).
+- **Modelle** (nicht im Repository, nur im gebauten Paket):
+  - Die vortrainierten openWakeWord-Modelle (u. a. Hey Jarvis, Alexa, Hey Mycroft) stehen laut openWakeWord unter
+    **CC BY-NC-SA 4.0**: nicht kommerziell, Weitergabe nur unter gleicher Lizenz.
+  - Okay Nabu und Hey Rhasspy stammen aus <https://github.com/OHF-Voice/linux-voice-assistant> (Apache-2.0). Eine
+    eigene Lizenzangabe für die Modelle gibt es dort nicht.
+  - Das gebaute TPK/Plugin-Paket darf deshalb nicht kommerziell weitergegeben werden.
+- **TensorFlow Lite 2.15** (Apache-2.0): lokal gebaute Laufzeit im Paket, Lizenztext in `res/licenses/`.
+- **SpeexDSP** (BSD): Echo-Unterdrückung über die Systembibliothek des TV (`libspeexdsp.so.1`), nicht im Paket.
