@@ -13,18 +13,19 @@ mic-stage / mic-capture --approved / mic-log / mic-cleanup: guided EchoProbe run
  inside the test app and only scores leave the TV. mic-cleanup deletes the tracks and the staged EchoProbe.
 Never kills, uninstalls or replaces other packages."""
 import argparse,json,time,hashlib,shlex,os,sys,re
-from common import ROOT,dotnet,environment,run
-from tv import api,upload
+import sys as _sys,pathlib as _pathlib;_sys.path.insert(0,str(_pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'))
+from common import ROOT,dotnet,environment,run,PRIVATE,LOCAL,DIST,NUGET_CONFIG
+from tvapi import api,upload
 REMOTE='/home/owner/share/tmp/sdk_tools/'
 TOOL=['SdbInstall.dll','SdbInstall.runtimeconfig.json','SdbInstall.deps.json']
 LOG=REMOTE+'ht-sdbinstall.log'
 APP='org.example.htwake.Probe';FOREGROUND='com.samsung.tv.cobalt-yt'
 APP_LOG='/home/owner/apps_rw/org.example.htwake/data/wake-native-result.log'
-def packages():return {r['file']:r for r in json.loads((ROOT/'.local/wake-build/package-manifest.json').read_text())}
+def packages():return {r['file']:r for r in json.loads((LOCAL/'wake-build/package-manifest.json').read_text())}
 def backup(new=False):
- pointer=ROOT/'.private/wake-vdinstall-current.txt'
+ pointer=PRIVATE/'wake-vdinstall-current.txt'
  if new:
-  d=ROOT/'.private/backups'/time.strftime('wake-vdinstall-%Y%m%d-%H%M%S');d.mkdir(parents=True);pointer.write_text(str(d.relative_to(ROOT))+'\n');return d
+  d=PRIVATE/'backups'/time.strftime('wake-vdinstall-%Y%m%d-%H%M%S');d.mkdir(parents=True);pointer.write_text(str(d.relative_to(ROOT))+'\n');return d
  return ROOT/pointer.read_text().strip()
 def save(d,name,value):(d/(name+'.json')).write_text(json.dumps(value,indent=1,ensure_ascii=False))
 def sdk(d,name,command):out=api('sdk-exec',{'command':command})['output'];save(d,name,{'command':command,'output':out});print('=====',name);print(out);return out
@@ -34,11 +35,11 @@ def running(d,name):
  t=REMOTE+'ht-ro-status.txt'
  return sdk(d,name,'app_launcher -S >'+t+' 2>&1 & p=$!; sleep 6; kill $p 2>/dev/null; grep -E "'+FOREGROUND+'|htwake|Ht6" '+t+'; rm -f '+t+'; ps -eo pid,args | grep WakeNativeProbe | grep -v grep; printf RUN_DONE')
 def stage(file,tool_only=False):
- out=ROOT/'.local/build/sdb-install'
- run([dotnet(),'build',ROOT/'src/diagnostics/sdb-install/SdbInstall.csproj','-c','Release','-o',out,'--disable-build-servers','-p:RestoreConfigFile='+str(ROOT/'config/NuGet.offline.config')],environment(),'build-sdb-install.log')
+ out=LOCAL/'build/sdb-install'
+ run([dotnet(),'build',ROOT/'src/diagnostics/sdb-install/SdbInstall.csproj','-c','Release','-o',out,'--disable-build-servers','-p:RestoreConfigFile='+str(NUGET_CONFIG)],environment(),'build-sdb-install.log')
  run([dotnet(),out/'SdbInstall.dll','--selftest'],{**environment(),'DOTNET_ROLL_FORWARD':'Major'},'selftest-sdb-install.log')
  if not tool_only:
-  record=packages()[file];local=ROOT/'dist'/file
+  record=packages()[file];local=DIST/file
   if hashlib.sha256(local.read_bytes()).hexdigest()!=record['sha256']:raise RuntimeError('Paketprüfsumme passt nicht zum Manifest')
  d=backup(True);capture(d,'before-stage')
  for path in [out/n for n in TOOL]+([] if tool_only else [local]):
@@ -70,7 +71,7 @@ def launch(approved):
  sdk(d,'launch','(sleep 2; /usr/bin/dotnet '+REMOTE+'SdbInstall.dll --launch '+APP+'; printf "LAUNCH_EXIT=%s\\n" "$?") </dev/null >'+LOG+' 2>&1 & printf "LAUNCH_PID=%s\\n" "$!"')
 def compare_checks(d,log):
  # CHECK <chunk> <score> <embedding sum> from the TV against the host run of the same chain and signal.
- expected=ROOT/'.local/wake-ref/run/host-benchmark.txt'
+ expected=LOCAL/'wake-ref/run/host-benchmark.txt'
  parse=lambda text:{int(p[1]):(float(p[2]),float(p[3])) for p in (l.split() for l in text.splitlines()) if len(p)==4 and p[0]=='CHECK'}
  tv=parse(log)
  if not tv or not expected.exists():print('CHECK_COMPARE skipped (no check values)');return
@@ -94,8 +95,8 @@ ECHO=['EchoProbe.dll','EchoProbe.runtimeconfig.json','EchoProbe.deps.json'];ECHO
 ASSIST_URL_FILE=REMOTE+'ht-assist-url.txt'
 MIC_FILES=[ASSIST_URL_FILE,REMOTE+'ht-wake-play.txt',REMOTE+'ht-wake-mic-raw.pcm',REMOTE+'ht-wake-mic-aec.pcm',REMOTE+'ht-wake-live.pcm',REMOTE+'ht-wake-live-hits.txt']
 def mic_stage():
- out=ROOT/'.local/build/echo'
- run([dotnet(),'build',ROOT/'src/diagnostics/echo/EchoProbe.csproj','-c','Release','-o',out,'--no-incremental','--disable-build-servers','-p:RestoreConfigFile='+str(ROOT/'config/NuGet.offline.config')],environment(),'build-echo.log')
+ out=LOCAL/'build/echo'
+ run([dotnet(),'build',ROOT/'src/service/EchoProbe.csproj','-c','Release','-o',out,'--no-incremental','--disable-build-servers','-p:RestoreConfigFile='+str(NUGET_CONFIG)],environment(),'build-echo.log')
  run([dotnet(),out/'EchoProbe.dll','--selftest'],{**environment(),'DOTNET_ROLL_FORWARD':'Major'},'selftest-echo.log')
  d=backup(True);capture(d,'before-mic-stage')
  for path in [out/n for n in ECHO]:
@@ -127,7 +128,7 @@ def live(approved,prompt,seconds=None,assist=False):
  # Two short commands: one long command exceeds the firmware argument limit and silently does nothing.
  if assist:
   # Hand-off after the first hit to the one-shot receiver of tools/assist_test.py receive (must be running).
-  url=json.loads((ROOT/'.private/assist-test-receiver.json').read_text())['url']
+  url=json.loads((PRIVATE/'assist-test-receiver.json').read_text())['url']
   if not re.fullmatch(r'http://[0-9.]+:[0-9]+/[A-Za-z0-9_-]+',url):raise SystemExit('Empfänger-URL ungültig')
   sdk(d,'assist-url','umask 077; printf %s '+shlex.quote(url)+' >'+ASSIST_URL_FILE+'; echo URL_READY')
   env+='HT_ASSIST_URL=$(cat '+ASSIST_URL_FILE+') '

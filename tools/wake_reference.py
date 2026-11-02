@@ -11,10 +11,11 @@ TensorFlow Lite 2.15 C API (x86-64 host build) the TV uses on ARM.
 import sys,json,math,types,ctypes,importlib.util
 from pathlib import Path
 import numpy as np
-ROOT=Path(__file__).resolve().parent.parent
-LIB=ROOT/'.local/wake-build/host-build/libtensorflowlite_c.so'
-MODELS=ROOT/'.local/wake-research'
-WHEEL=ROOT/'.local/wake-ref/whl/openwakeword'
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'sdk/tools'))
+from common import ROOT,LOCAL
+LIB=LOCAL/'wake-build/host-build/libtensorflowlite_c.so'
+MODELS=LOCAL/'wake-research'
+WHEEL=LOCAL/'wake-ref/whl/openwakeword'
 CHUNK=1280
 
 class Interpreter:

@@ -1,6 +1,6 @@
 # Private Sprach-, Audio- und Power-Schnittstellen auf Tizen 6
 
-Diese Befunde stammen aus lesender ELF-Analyse der Dateien des eigenen TVs, aus D-Bus-Introspektion bereits laufender Dienste und aus einem separat genehmigten achtsekündigen Callback-Test. Sie gelten für das untersuchte Gerät und dessen Firmware. Die Samsung-Binärdateien werden nicht im Repository verteilt. Ihre lokalen SHA256-Werte stehen in `.local/audio-research/binary-manifest.json`; die privaten Laufzeitprotokolle liegen unter `.private/backups/private-api-analysis-*/`.
+Diese Befunde stammen aus lesender ELF-Analyse der Dateien des eigenen TVs, aus D-Bus-Introspektion bereits laufender Dienste und aus einem separat genehmigten achtsekündigen Callback-Test. Sie gelten für das untersuchte Gerät und dessen Firmware. Die Samsung-Binärdateien werden nicht im Repository verteilt. Ihre lokalen SHA256-Werte stehen in `local/audio-research/binary-manifest.json`; die privaten Laufzeitprotokolle liegen unter `private/backups/private-api-analysis-*/`.
 
 ## Ergebnis
 
@@ -89,10 +89,10 @@ Zusätzlich enthalten die Power-Bibliotheken Implementierungen für `setAutoSusp
 
 ## Reproduzierbare Offline-Analyse
 
-`tools/inspect_native.py` liest ausschließlich lokale little-endian ARM32-ELFs. Benötigt werden pyelftools und capstone. Der lokal verwendete Zusatzpfad ist `.local/audio-python`. Ausgaben gehören in `.local/` oder `.private/`.
+`tools/inspect_native.py` liest ausschließlich lokale little-endian ARM32-ELFs. Benötigt werden pyelftools und capstone. Der lokal verwendete Zusatzpfad ist `local/audio-python`. Ausgaben gehören in `local/` oder `private/`.
 
 ```sh
-python3 tools/inspect_native.py .local/audio-research/libfarfield-voice-api.so.0 --include-unwind
+python3 tools/inspect_native.py local/audio-research/libfarfield-voice-api.so.0 --include-unwind
 ```
 
 Das Werkzeug zeigt Exporte/Importe, ARM-/Thumb-Disassembly und Kandidaten für PC-relative Stringadressen. PLT-Namen werden über die tatsächlichen GOT-Ziele zugeordnet, da Thumb-Veneers die Slotlänge verändern können. Versteckte Funktionsbereiche aus `.ARM.exidx` werden ausdrücklich als inferierte Thumb-Bereiche benannt. Das ist ein Analysehelfer mit begrenzter heuristischer Registerverfolgung, kein vollständiger Decompiler; Datenpools können als Instruktionen erscheinen. Kritische Signaturen sind am Aufrufer und an der Implementierung gegenzuprüfen.

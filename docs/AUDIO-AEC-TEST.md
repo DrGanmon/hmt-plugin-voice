@@ -4,7 +4,7 @@ Die vorhandene SpeexDSP-Bibliothek wurde auf dem untersuchten Tizen-6-TV erstmal
 
 ## Testaufbau
 
-`src/diagnostics/echo/` enthält einen eigenständigen netcoreapp3.1-Diagnoseprozess. Er verwendet:
+`src/service/` enthält einen eigenständigen netcoreapp3.1-Diagnoseprozess. Er verwendet:
 
 - Mikrofon `hw:2,6`, 16 kHz, zwei Kanäle, S16_LE;
 - Wiedergabereferenz `hw:0,5`, 48 kHz, zwei Kanäle, S16_LE;
@@ -91,7 +91,7 @@ Ein späterer, separat genehmigter Versuch mit gleichzeitigem Fernsehton und ang
 - Aktivierungsworterkennung, Spracherkennung, Home-Assistant-Anbindung und Standby-Betrieb sind noch nicht integriert.
 - Es wurde kein AEC-Dauerdienst oder Autostart eingerichtet. Der aktuelle Produktions-Audiopfad ist unverändert.
 
-Nach dem zweiten Test nahm der Nutzer YouTube wieder auf und bestätigte normales Bild und normalen Ton. Alle eigenen DLL/deps/runtimeconfig- und Kennzahlen-Logdateien wurden vom TV entfernt. Beide Aufnahmegeräte meldeten `closed`; HyperTizen blieb unter derselben Prozess-ID 16775 aktiv und meldete nach wieder laufender Wiedergabe keine Capture-/Transportfehler. Die privaten Zustimmungen und vollständigen Kennzahlen stehen unter `.private/backups/aec-probe-*/` und gehören nicht in Git.
+Nach dem zweiten Test nahm der Nutzer YouTube wieder auf und bestätigte normales Bild und normalen Ton. Alle eigenen DLL/deps/runtimeconfig- und Kennzahlen-Logdateien wurden vom TV entfernt. Beide Aufnahmegeräte meldeten `closed`; HyperTizen blieb unter derselben Prozess-ID 16775 aktiv und meldete nach wieder laufender Wiedergabe keine Capture-/Transportfehler. Die privaten Zustimmungen und vollständigen Kennzahlen stehen unter `private/backups/aec-probe-*/` und gehören nicht in Git.
 
 ## Reproduzieren
 

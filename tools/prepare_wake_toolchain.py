@@ -2,8 +2,9 @@
 """Download/extract isolated Debian ARM soft-float build tools; never install globally."""
 import argparse,hashlib,json,shutil,subprocess,tarfile,urllib.request
 from pathlib import Path
-from common import ROOT
-BASE=ROOT/'.local/wake-build'
+import sys as _sys,pathlib as _pathlib;_sys.path.insert(0,str(_pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'))
+from common import ROOT,LOCAL
+BASE=LOCAL/'wake-build'
 TF_SHA='9cec5acb0ecf2d47b16891f8bc5bc6fbfdffe1700bdadc0d9ebe27ea34f0c220'
 def main():
  p=argparse.ArgumentParser();p.add_argument('--qemu',action='store_true');a=p.parse_args()

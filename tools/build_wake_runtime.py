@@ -5,7 +5,9 @@ No TV access, microphone, system installation or credentials.
 """
 from pathlib import Path
 import urllib.request,re,tarfile,subprocess,os,sys
-base=Path(__file__).resolve().parent.parent/'.local/wake-build';tf=base/'tensorflow-2.15.0';deps=base/'deps';deps.mkdir(exist_ok=True)
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'sdk/tools'))
+from common import LOCAL
+base=LOCAL/'wake-build';tf=base/'tensorflow-2.15.0';deps=base/'deps';deps.mkdir(exist_ok=True)
 args=[]
 # --xnnpack: additionally build the XNNPACK delegate (NEON kernels), applied by default by the C API.
 xnnpack='--xnnpack' in sys.argv

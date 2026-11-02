@@ -56,4 +56,4 @@ Das separat gebaute Diagnosepaket wird nach Zustimmung über den vorhandenen aut
 
 Der lokale `--selftest` prüft zusätzlich die exakten Phasengrenzen 0/8/16/20 Sekunden. Der Modus darf beim lokalen Test keine TV-Geräte öffnen oder ein Fenster erzeugen. Unbekannte oder kombinierte Startargumente werden vor jedem Gerätezugriff abgewiesen.
 
-Private Zustimmungen, vollständige Kennzahlen und Vorher-/Nachher-Zustände liegen unter `.private/backups/aec-guided-*/`. Nach dem Live-Test wurden alle eigenen TV-Dateien entfernt, beide Geräte meldeten `closed`, und HyperTizen blieb unter derselben Prozess-ID 16775 ohne Capture-/Transportfehler aktiv.
+Private Zustimmungen, vollständige Kennzahlen und Vorher-/Nachher-Zustände liegen unter `private/backups/aec-guided-*/`. Nach dem Live-Test wurden alle eigenen TV-Dateien entfernt, beide Geräte meldeten `closed`, und HyperTizen blieb unter derselben Prozess-ID 16775 ohne Capture-/Transportfehler aktiv.

@@ -5,8 +5,9 @@ from array import array
 from pathlib import Path
 from http.server import HTTPServer,BaseHTTPRequestHandler
 from urllib.parse import urlsplit
-from common import ROOT,secret
-sys.path.append(str(ROOT/'.local/python-libs'))
+import sys as _sys,pathlib as _pathlib;_sys.path.insert(0,str(_pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'))
+from common import ROOT,secret,PRIVATE,LOCAL,WORKSPACE
+sys.path.append(str(LOCAL/'python-libs'))
 import websocket
 PIPELINE_NAME='Vollständiger lokaler Assistent'
 
@@ -129,7 +130,7 @@ def main():
    received.append(data);self.send_response(202);self.end_headers()
  with HTTPServer((args.bind,args.port),Handler) as server:
   server.timeout=1
-  cfg=ROOT/'.private/assist-test-receiver.json'
+  cfg=PRIVATE/'assist-test-receiver.json'
   cfg.write_text(json.dumps({'url':f'http://{args.bind}:{args.port}/{key}'}));cfg.chmod(0o600)
   print('RECEIVER_READY private config written',flush=True)
   try:
@@ -142,7 +143,7 @@ def main():
   try:out[name]=transcribe(args.ha,pcm,True) if args.wake else {'text':transcribe(args.ha,pcm)}
   except Exception as e:out[name]={'error':str(e)}
  # Text is private test content; never print it to technical stdout.
- dest=ROOT/('.private/backups/assist-wake.json' if args.wake else '.private/backups/assist-recognition.json');dest.write_text(json.dumps(out,ensure_ascii=False,indent=2));dest.chmod(0o600)
+ dest=WORKSPACE/('private/backups/assist-wake.json' if args.wake else 'private/backups/assist-recognition.json');dest.write_text(json.dumps(out,ensure_ascii=False,indent=2));dest.chmod(0o600)
  print('RESULT_READY private transcript saved; receiver closed')
 if __name__=='__main__':
  try:main()

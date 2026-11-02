@@ -34,7 +34,7 @@ Stand: 31.10.2026. Die Abschnitte unten sind chronologisch; diese Zusammenfassun
 
 - Samsung Tizen 6, Userspace `armv7l`, glibc 2.30, NEON/VFP verfügbar.
 - Vorhanden: `/usr/lib/libinference-engine-tflite.so`, 1.453.320 Bytes, SHA256 `db2e823ad4525e404ac142c3aa57c026c46dec2a308ab76a56b1f48580e3f822`.
-- Die Bibliothek wurde ausschließlich gelesen und unter `.local/wake-research/` analysiert. Sie wird nicht ins öffentliche Repository übernommen.
+- Die Bibliothek wurde ausschließlich gelesen und unter `local/wake-research/` analysiert. Sie wird nicht ins öffentliche Repository übernommen.
 - Exportiert werden Samsung-InferenceEngine- und TFLite-C++-Methoden, jedoch keine Standard-C-Interpreter-API (`TfLiteInterpreterCreate`, `TfLiteModelCreateFromFile` etc.). Einzelne `TfLiteTensor*`-Exporte ersetzen diese API nicht.
 - Abhängigkeit `ld-linux.so.3`: ABI nicht mit üblichen Raspberry-Pi-armhf-Paketen gleichsetzen. Float-ABI und kompatible C++-Runtime müssen vor einem eigenen Build ausdrücklich geprüft werden.
 
@@ -49,7 +49,7 @@ Die offiziellen openWakeWord-v0.5.1-Featuremodelle wurden lokal heruntergeladen;
 
 Der FlatBuffer-Operatorvergleich ergibt beim Mel-Modell unter anderem `BATCH_MATMUL` (Code 126, Version 1). Für diesen Operator fehlt ein passender `Register_BATCH_MATMUL`-Export in der TV-Bibliothek; die übrigen benötigten Operatortypen haben entsprechende Exportnamen. Das ist ein statischer Hinweis, kein geprüfter Interpreter-Ladevorgang. Auch vorhandene Namen garantieren keine passende Operatorversion oder erfolgreiche Inferenz.
 
-Die Dateien und Operatorliste liegen lokal in `.local/wake-research/`, vollständige TV-Bestandsdaten privat in `.private/backups/wake-device-preflight-*/`. Keine Nutzeraufnahmen oder Zugangsdaten sind dafür erforderlich.
+Die Dateien und Operatorliste liegen lokal in `local/wake-research/`, vollständige TV-Bestandsdaten privat in `private/backups/wake-device-preflight-*/`. Keine Nutzeraufnahmen oder Zugangsdaten sind dafür erforderlich.
 
 ## Nächster Implementierungsschritt
 
@@ -68,7 +68,7 @@ Erst danach begrenzten Mikrofontest mit vorhandener AEC und synchronisiertem Ove
 
 TensorFlow Lite C API 2.15.0 ist als eigenständige ARMv7-Soft-Float-Bibliothek gebaut. Optionen: NEON/VFPv4 mit `-mfloat-abi=softfp`, ein Inferenzthread im Test, XNNPACK/RUY/NNAPI/GPU/externe Delegates deaktiviert; C++- und GCC-Runtime statisch eingebunden. Keine Tizen-Systembibliothek wird ersetzt. Das Ergebnis benötigt `libpthread.so.0`, `libdl.so.2`, `libm.so.6`, `libc.so.6`, `ld-linux.so.3` und höchstens GLIBC_2.29. Der TV hat glibc 2.30. Das belegt statische ABI-Kompatibilität, noch keine erfolgreiche Ausführung auf dem TV.
 
-Die Toolchain ist Debian GCC 10.2.1 (`g++-10-arm-linux-gnueabi`, `10.2.1-6cross1`) aus Bullseye, ausschließlich entpackt unter `.local/wake-build/sysroot`. QEMU 5.2 ist ebenfalls nur lokal entpackt. Es wurden keine Systempakete installiert. APT verwendet eine separate leere Paketstatusdatei und einen getrennten Downloadcache; alle Schritte laufen ohne Root. Das Setup nutzt den offiziellen Debian-HTTPS-Server und Paketindex-Hashes; die isolierte Quelle ist als `trusted=yes` eingetragen, also ohne zusätzliche Debian-Release-Signaturprüfung. Für eine streng hermetische Weitergabe sind die erfassten Paketprüfsummen und ein signiertes/snapshotfixiertes Debian-Repository zu verwenden.
+Die Toolchain ist Debian GCC 10.2.1 (`g++-10-arm-linux-gnueabi`, `10.2.1-6cross1`) aus Bullseye, ausschließlich entpackt unter `local/wake-build/sysroot`. QEMU 5.2 ist ebenfalls nur lokal entpackt. Es wurden keine Systempakete installiert. APT verwendet eine separate leere Paketstatusdatei und einen getrennten Downloadcache; alle Schritte laufen ohne Root. Das Setup nutzt den offiziellen Debian-HTTPS-Server und Paketindex-Hashes; die isolierte Quelle ist als `trusted=yes` eingetragen, also ohne zusätzliche Debian-Release-Signaturprüfung. Für eine streng hermetische Weitergabe sind die erfassten Paketprüfsummen und ein signiertes/snapshotfixiertes Debian-Repository zu verwenden.
 
 Der TensorFlow-Quellarchivhash (v2.15.0) lautet `9cec5acb0ecf2d47b16891f8bc5bc6fbfdffe1700bdadc0d9ebe27ea34f0c220`. CMake-Abhängigkeiten sind auf die vom TensorFlow-Release referenzierten Commits/Tags fixiert. Der erste Linaro-Downloadversuch lieferte HTML statt eines Toolchains und wurde nicht ausgeführt; er wird nicht verwendet.
 
@@ -93,9 +93,9 @@ python3 tools/build_wake_runtime.py
 python3 tools/check_wake_runtime.py --emulate
 ```
 
-Voraussetzungen auf dem Host: Python mit `tarfile`-Datenfilter, apt-get, dpkg-deb, CMake, Ninja, readelf. Kein sudo erforderlich. Vorher müssen die drei oben dokumentierten Modelle mit ihren Prüfsummen unter `.local/wake-research/` liegen. `build_wake_runtime.py` benötigt die von `prepare_wake_toolchain.py` erzeugten Quellen/Toolchain. Der Build läuft mit maximal sechs parallelen Jobs. Quellen, heruntergeladene Pakete, Modelle und Laufzeit sind generierte lokale Dateien, kein Git-Inhalt. Modell-/Runtime-Lizenzen bei einer späteren Verteilung mitliefern und beachten.
+Voraussetzungen auf dem Host: Python mit `tarfile`-Datenfilter, apt-get, dpkg-deb, CMake, Ninja, readelf. Kein sudo erforderlich. Vorher müssen die drei oben dokumentierten Modelle mit ihren Prüfsummen unter `local/wake-research/` liegen. `build_wake_runtime.py` benötigt die von `prepare_wake_toolchain.py` erzeugten Quellen/Toolchain. Der Build läuft mit maximal sechs parallelen Jobs. Quellen, heruntergeladene Pakete, Modelle und Laufzeit sind generierte lokale Dateien, kein Git-Inhalt. Modell-/Runtime-Lizenzen bei einer späteren Verteilung mitliefern und beachten.
 
-`src/diagnostics/wake-native/synthetic.cc` ist der lokale ARM-C-API-Prüfer. `src/diagnostics/wake-native/Program.cs` ist der entsprechende .NET-3.1-P/Invoke-Prüfer für den TV, mit festem Argument `--synthetic` und 30-Sekunden-Watchdog. Keine ALSA-Aufrufe, kein Mikrofon, kein Netzwerk, keine App-Steuerung. Der .NET-Build ist erfolgreich; P/Invoke-Ausführung auf Tizen steht noch aus.
+`src/wake-app/synthetic.cc` ist der lokale ARM-C-API-Prüfer. `src/wake-app/Program.cs` ist der entsprechende .NET-3.1-P/Invoke-Prüfer für den TV, mit festem Argument `--synthetic` und 30-Sekunden-Watchdog. Keine ALSA-Aufrufe, kein Mikrofon, kein Netzwerk, keine App-Steuerung. Der .NET-Build ist erfolgreich; P/Invoke-Ausführung auf Tizen steht noch aus.
 
 Der TV-Test muss vorher gemäß AGENTS.md freigegeben werden. Die Dateien kommen nur temporär über den vorhandenen Stage-Endpunkt in das SDK-Tools-Verzeichnis, nicht als installierte App. Start mit diesem Arbeitsverzeichnis und lokalem `LD_LIBRARY_PATH`. Anschließend Exitcode/Modelldaten prüfen und eigene temporäre Dateien entfernen. Wiedergabezustand vorher erfassen und danach bestätigen lassen. Die Laufzeit auf dem TV laden ist der nächste Schritt; die Mikrofonerkennung folgt erst nach erfolgreicher Modellprüfung.
 
@@ -123,7 +123,7 @@ Der Paketmodus bestimmt Pfade relativ zum tatsächlichen Assembly-Verzeichnis, l
 
 Die Signatur verwendet die vorhandenen privaten Author- und TV-Distributor-Zertifikate, ohne Passwörter in Kommandoargumente oder Dateien im Quellbaum einzubauen. Das signierte Paket bleibt Git-ignoriert. Prüfungen erfolgreich: ZIP-Integrität, separate Paketidentität, kein Privilege-Eintrag, erwartete Zertifikatsidentitäten, alle Dateidigest-Werte und interne Signatureigenschaften sowie kryptographische RSA-SHA512-Prüfung beider Signaturen. Der öffentliche Prüfer liegt in `src/diagnostics/package-verify`; er verarbeitet nur lokal extrahierte Paketdateien und öffentliche Zertifikate, keine privaten Schlüssel. Die XML-Kanonisierung wird mit .NET wie beim Tizen-Signer ausgeführt.
 
-Zusätzlich prüft das Buildwerkzeug, dass keine bekannten lokalen Zugriffsschlüssel oder Zertifikatspasswörter in den Nutzdateien vorkommen. Paketprüfsumme und Dateigröße werden lokal in `.local/wake-build/package-manifest.json` gespeichert. Die Installierbarkeit, App-Datenpfadfreigabe und tatsächliche native Ausführung auf dem TV sind noch ungeprüft. Vor Installation/Start gelten weiterhin die ausdrücklichen Zustimmungsvorgaben aus AGENTS.md.
+Zusätzlich prüft das Buildwerkzeug, dass keine bekannten lokalen Zugriffsschlüssel oder Zertifikatspasswörter in den Nutzdateien vorkommen. Paketprüfsumme und Dateigröße werden lokal in `local/wake-build/package-manifest.json` gespeichert. Die Installierbarkeit, App-Datenpfadfreigabe und tatsächliche native Ausführung auf dem TV sind noch ungeprüft. Vor Installation/Start gelten weiterhin die ausdrücklichen Zustimmungsvorgaben aus AGENTS.md.
 
 Referenzen zum Paketformat:
 - https://developer.samsung.com/smarttv/develop/tizen-net-tv/getting-started/creating-net-tv-applications.html
@@ -152,7 +152,7 @@ Zertifikatsvergleich der öffentlichen Zertifikate aus den Paketen: Alle drei Pa
 | `HyperTizen-Package-Test-ui.tpk` | org.example.htmin | nur verwalteter Prüfer, keine `.so`, keine Modelle | SDK-Test |
 | `HyperTizen-Package-Test-helper.tpk` | org.example.htmin | wie oben | Samsung-Partner |
 
-Die Minimalvariante (`MINIMAL_TEST`) ermittelt nur den App-Datenpfad und schreibt Prozessidentität und `PASS` in `wake-native-result.log`. Sie trennt „TPK/.NET-App wird generell abgelehnt“ von „eigene native Bibliothek wird abgelehnt“. Alle Varianten sind ohne Privilegien, Autostart oder Audio und haben dieselbe lokale Signatur-, Digest- und Geheimnisprüfung. Prüfsummen stehen in `.local/wake-build/package-manifest.json`. Keines der Pakete wurde auf dem TV installiert; Installation, Installationsweg (`vd_appinstall` oder `pkgcmd`) und Start brauchen eine neue Freigabe.
+Die Minimalvariante (`MINIMAL_TEST`) ermittelt nur den App-Datenpfad und schreibt Prozessidentität und `PASS` in `wake-native-result.log`. Sie trennt „TPK/.NET-App wird generell abgelehnt“ von „eigene native Bibliothek wird abgelehnt“. Alle Varianten sind ohne Privilegien, Autostart oder Audio und haben dieselbe lokale Signatur-, Digest- und Geheimnisprüfung. Prüfsummen stehen in `local/wake-build/package-manifest.json`. Keines der Pakete wurde auf dem TV installiert; Installation, Installationsweg (`vd_appinstall` oder `pkgcmd`) und Start brauchen eine neue Freigabe.
 
 ### Ursache von `-22` im Installer-Log bestätigt
 
@@ -170,7 +170,7 @@ Gegenbeispiel auf demselben TV: Das originale HyperTizen-.NET-TPK `io.gh.reisxd.
 
 `src/diagnostics/sdb-install/` ist ein .NET-3.1-Programm für `/usr/bin/dotnet` auf dem TV. Es spricht dasselbe minimale SDB-Protokoll wie `src/helper/service/adb.js` (CNXN, OPEN, WRTE/OKAY, CLSE, kein AUTH) gegen `127.0.0.1:26101` und öffnet genau einen Dienst: `shell:0 vd_appinstall <paket-id> <pfad>`. Erlaubt sind nur `org.example.htwake` und `org.example.htmin` sowie `.tpk`-Dateien direkt in `/home/owner/share/tmp/sdk_tools/`. Watchdog 150 s, kein App-Start, keine Deinstallation. `--selftest` prüft Paketaufbau, Prüfsumme, Befehlscodes und die Erlaubnisliste lokal; `--handshake` baut nur die Verbindung auf. Lokal geprüft: Selbsttest und Handshake gegen einen simulierten sdbd. Der vollständige Installationsstream wurde nur am Protokollaufbau, nicht gegen echtes sdbd getestet. Die Ausgabe von `vd_appinstall` wird roh protokolliert; `MARKER_INSTALL_COMPLETED` ist nur ein Hinweis. Maßgeblich sind danach `pkginfo` und das Installer-Log.
 
-`tools/wake_install_test.py stage|install|result|cleanup <datei.tpk>` steuert den Ablauf vom Rechner. `install` verlangt `--approved` und startet den Installer im Hintergrund mit eigenem Log. Nachweise liegen privat unter `.private/backups/wake-vdinstall-*`. Die Test-App wird dabei nicht gestartet. Ein späteres Entfernen des Testpakets ist noch nicht vorbereitet.
+`tools/wake_install_test.py stage|install|result|cleanup <datei.tpk>` steuert den Ablauf vom Rechner. `install` verlangt `--approved` und startet den Installer im Hintergrund mit eigenem Log. Nachweise liegen privat unter `private/backups/wake-vdinstall-*`. Die Test-App wird dabei nicht gestartet. Ein späteres Entfernen des Testpakets ist noch nicht vorbereitet.
 
 ### Installation über `vd_appinstall` erfolgreich
 
@@ -206,9 +206,9 @@ Danach lief kein Testprozess mehr. YouTube (`com.samsung.tv.cobalt-yt`) behielt 
 
 ## Featurekette: C#-Implementierung gegen openWakeWord-Referenz
 
-`src/diagnostics/wake-native/WakeEngine.cs` bildet `AudioFeatures._streaming_features` und `Model.predict` aus openwakeword 0.6.0 für 80-ms-Blöcke (1280 Samples, 16 kHz, int16) nach: Mel-Modell auf den letzten 1760 Samples (5 Frames beim ersten, danach 8 Frames je Block), Transformation `x/10+2`, Mel-Puffer beginnt mit 76×32 Einsen, Embedding auf den letzten 76 Mel-Frames, Okay-Nabu-Klassifikator auf den letzten 16 Embeddings, Score 0 für die ersten fünf Blöcke. Puffer sind auf das tatsächlich Gelesene begrenzt (76 Mel-Frames, 16 Embeddings, 1760 Samples). Abweichung zur Referenz: Die Referenz beginnt ihre Embedding-Historie mit Zufallswerten; die Engine mit Nullen. Scores sind daher erst ab Block 15 (16 eigene Embeddings) vergleichbar.
+`src/wake-app/WakeEngine.cs` bildet `AudioFeatures._streaming_features` und `Model.predict` aus openwakeword 0.6.0 für 80-ms-Blöcke (1280 Samples, 16 kHz, int16) nach: Mel-Modell auf den letzten 1760 Samples (5 Frames beim ersten, danach 8 Frames je Block), Transformation `x/10+2`, Mel-Puffer beginnt mit 76×32 Einsen, Embedding auf den letzten 76 Mel-Frames, Okay-Nabu-Klassifikator auf den letzten 16 Embeddings, Score 0 für die ersten fünf Blöcke. Puffer sind auf das tatsächlich Gelesene begrenzt (76 Mel-Frames, 16 Embeddings, 1760 Samples). Abweichung zur Referenz: Die Referenz beginnt ihre Embedding-Historie mit Zufallswerten; die Engine mit Nullen. Scores sind daher erst ab Block 15 (16 eigene Embeddings) vergleichbar.
 
-Referenz: `tools/wake_reference.py` führt `model.py`/`utils.py` aus dem offiziellen Wheel `openwakeword-0.6.0-py3-none-any.whl` (SHA256 `6f423a4e3ae9dd0e3cd12b50ff8abf69679f687b4ab349d7c82c021c0e2abc9d`, `utils.py` identisch mit der zuvor gesicherten Fassung) unverändert aus. Ersetzt wird nur `tflite_runtime.interpreter` durch eine ctypes-Brücke auf dieselbe TFLite-2.15-C-API (x86-64-Build über `python3 tools/build_wake_runtime.py --host`, gleiche Optionen wie für ARM). Lokale venv `.local/wake-ref/venv` mit numpy, tqdm, requests; keine Systempakete.
+Referenz: `tools/wake_reference.py` führt `model.py`/`utils.py` aus dem offiziellen Wheel `openwakeword-0.6.0-py3-none-any.whl` (SHA256 `6f423a4e3ae9dd0e3cd12b50ff8abf69679f687b4ab349d7c82c021c0e2abc9d`, `utils.py` identisch mit der zuvor gesicherten Fassung) unverändert aus. Ersetzt wird nur `tflite_runtime.interpreter` durch eine ctypes-Brücke auf dieselbe TFLite-2.15-C-API (x86-64-Build über `python3 tools/build_wake_runtime.py --host`, gleiche Optionen wie für ARM). Lokale venv `local/wake-ref/venv` mit numpy, tqdm, requests; keine Systempakete.
 
 `python3 tools/wake_compare.py` erzeugt ein deterministisches 8-s-Signal (Rauschen, Chirp, stimmähnliche Harmonische, digitale Stille, lauteres Rauschen; SHA256 `23d9d0a2…7680`), lässt Referenz und Engine laufen und vergleicht blockweise. Ergebnis über 100 Blöcke: Mel-Formen identisch, max. Abweichung Mel 4,8·10⁻⁷, Embedding 1,9·10⁻⁶, Score ab Block 15 2,9·10⁻¹¹ (Rundung; die Referenz hält den Mel-Puffer in float64). Höchster Score 0,001: Das Signal enthält kein Aktivierungswort. Ein Positivtest mit echter Sprache steht aus.
 
@@ -216,7 +216,7 @@ Rechner (x86-64, ohne XNNPACK, ein Thread): 4,3 ms pro 80-ms-Block (p95 5,1 ms),
 
 ### Vorbereiteter Messlauf auf dem TV
 
-Testpaket `org.example.htwake` Version 0.2.0 (`HyperTizen-Native-Model-Test-ui.tpk`) enthält zusätzlich `res/test/signal.pcm` (das synthetische Signal, keine Aufnahme). Nach der Modellprüfung streamt die App das Signal viermal (400 Blöcke, 32 s Audio) durch die Kette und schreibt pro Block der ersten Runde `CHECK <block> <score> <embedding-summe>` sowie `CHAIN_SUMMARY` mit p50/p95/max je Block, Durchschnittszeiten pro Modell, CPU-Zeit, Echtzeitlast und Spitzen-RSS. Watchdog 90 s. `wake_install_test.py launch-result` vergleicht die `CHECK`-Werte mit dem Rechnerlauf (`.local/wake-ref/run/host-benchmark.txt`). Nicht ausgeführt; Update-Installation und Start brauchen Freigabe.
+Testpaket `org.example.htwake` Version 0.2.0 (`HyperTizen-Native-Model-Test-ui.tpk`) enthält zusätzlich `res/test/signal.pcm` (das synthetische Signal, keine Aufnahme). Nach der Modellprüfung streamt die App das Signal viermal (400 Blöcke, 32 s Audio) durch die Kette und schreibt pro Block der ersten Runde `CHECK <block> <score> <embedding-summe>` sowie `CHAIN_SUMMARY` mit p50/p95/max je Block, Durchschnittszeiten pro Modell, CPU-Zeit, Echtzeitlast und Spitzen-RSS. Watchdog 90 s. `wake_install_test.py launch-result` vergleicht die `CHECK`-Werte mit dem Rechnerlauf (`local/wake-ref/run/host-benchmark.txt`). Nicht ausgeführt; Update-Installation und Start brauchen Freigabe.
 
 ### Messlauf auf dem TV (Version 0.2.0)
 
@@ -237,7 +237,7 @@ Einordnung: Die Kette läuft auf dem TV in Echtzeit, belegt aber etwa einen halb
 
 ## XNNPACK-Laufzeit (vorbereitet, nicht auf dem TV)
 
-`python3 tools/build_wake_runtime.py --xnnpack` baut dieselbe TFLite-2.15-C-API zusätzlich mit XNNPACK nach `.local/wake-build/arm-build-xnnpack`; `--host --xnnpack` entsprechend für x86-64. Die Laufzeit ohne XNNPACK bleibt unverändert als Rückfall. Nötige Anpassungen für GCC 10/softfp:
+`python3 tools/build_wake_runtime.py --xnnpack` baut dieselbe TFLite-2.15-C-API zusätzlich mit XNNPACK nach `local/wake-build/arm-build-xnnpack`; `--host --xnnpack` entsprechend für x86-64. Die Laufzeit ohne XNNPACK bleibt unverändert als Rückfall. Nötige Anpassungen für GCC 10/softfp:
 
 - `CMAKE_POLICY_VERSION_MINIMUM=3.5` zusätzlich als Umgebungsvariable, weil XNNPACK Hilfsprojekte (z. B. PSimd) in eigenen CMake-Läufen lädt.
 - `XNNPACK_ENABLE_ARM_FP16_SCALAR/FP16_VECTOR/BF16/DOTPROD/I8MM=OFF`: nur Float-Modelle.
@@ -410,7 +410,7 @@ LIVE_CLOSED group_restored=True written_s=23.85
 LIVE_SUMMARY hits=2 max_score=0.9728 max_behind_s=0.17 p50_ms=21.2
 ```
 
-Erkannter Text (faster-whisper de, nur STT, keine Intents/Befehle/TTS): AEC-Spur **„Wie spät ist das?“** (gesprochen war sinngemäß „Wie spät ist es?“); Rohspur „Ich bin das das. Ja, für ein Haus ist das nicht zu schlecht. …“ – überwiegend TV-Ton. Ohne Echo-Unterdrückung wäre die Frage nicht verwertbar. Der Nutzer sagte zweimal „Okay Nabu“; beide wurden erkannt (2 von 2, kein Fehlalarm). Der zweite Treffer wurde nur angezeigt (eine Übergabe je Lauf). Danach alle Dateien inklusive URL-Datei entfernt, Empfänger geschlossen, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID. Transkript privat unter `.private/backups/assist-recognition.json`.
+Erkannter Text (faster-whisper de, nur STT, keine Intents/Befehle/TTS): AEC-Spur **„Wie spät ist das?“** (gesprochen war sinngemäß „Wie spät ist es?“); Rohspur „Ich bin das das. Ja, für ein Haus ist das nicht zu schlecht. …“ – überwiegend TV-Ton. Ohne Echo-Unterdrückung wäre die Frage nicht verwertbar. Der Nutzer sagte zweimal „Okay Nabu“; beide wurden erkannt (2 von 2, kein Fehlalarm). Der zweite Treffer wurde nur angezeigt (eine Übergabe je Lauf). Danach alle Dateien inklusive URL-Datei entfernt, Empfänger geschlossen, kein Prozess aktiv, HyperTizen verbunden, YouTube mit derselben PID. Transkript privat unter `private/backups/assist-recognition.json`.
 
 Damit ist die gewünschte Reihenfolge erstmals vollständig gezeigt: Wake Word auf dem TV → Trefferanzeige → begrenztes Sprachfenster → Home-Assistant-Spracherkennung. Noch offen für den echten Betrieb: direkter TV→HA-Weg ohne Testempfänger (Token-Handhabung), Ausführung von Befehlen und Antwort (bewusste Entscheidung des Nutzers, lokaler Agent oder Claude), Dauerbetrieb und Autostart.
 
@@ -455,7 +455,7 @@ Nicht installiert: Das erfordert ein Update des produktiven Starthelfers (kurze 
 
 ## Direkter Home-Assistant-Client auf dem TV (vorbereitet, am Rechner gegen HA geprüft)
 
-`src/diagnostics/echo/HaAssistant.cs` (in EchoProbe, SDK-Kontext): liest `sdk_tools/ht-assistant.json` (vom Helper hinterlegt), verbindet sich per `ClientWebSocket` mit `/api/websocket`, holt mit `assist_pipeline/pipeline/get` die TTS-Einstellungen der gewählten Pipeline und startet `assist_pipeline/run` von `stt` bis `intent` (Konversationsagent, darf laut Nutzerentscheidung Geräte steuern). Das echo-unterdrückte Audio nach dem ersten Treffer geht in 100-ms-Rahmen als Binärnachrichten an den STT-Handler, bis HA das Sprechende meldet (`stt-vad-end`), spätestens nach 8 s. Die Antwort (`intent_output.response.speech.plain.speech`) wird per `tts_get_url` mit der TTS-Engine der Pipeline als 16-kHz-Mono-WAV erzeugt (auch gestreamte WAV ohne Längenangabe) und mit `AnswerAudio` (gemeinsam mit der Test-App, `common-audio/AnswerAudio.cs`) bei abgesenkter laufender App abgespielt. Eine Anfrage je Lauf; 40-s-Abbruch; Fehler → rotes Symbol.
+`src/service/HaAssistant.cs` (in EchoProbe, SDK-Kontext): liest `sdk_tools/ht-assistant.json` (vom Helper hinterlegt), verbindet sich per `ClientWebSocket` mit `/api/websocket`, holt mit `assist_pipeline/pipeline/get` die TTS-Einstellungen der gewählten Pipeline und startet `assist_pipeline/run` von `stt` bis `intent` (Konversationsagent, darf laut Nutzerentscheidung Geräte steuern). Das echo-unterdrückte Audio nach dem ersten Treffer geht in 100-ms-Rahmen als Binärnachrichten an den STT-Handler, bis HA das Sprechende meldet (`stt-vad-end`), spätestens nach 8 s. Die Antwort (`intent_output.response.speech.plain.speech`) wird per `tts_get_url` mit der TTS-Engine der Pipeline als 16-kHz-Mono-WAV erzeugt (auch gestreamte WAV ohne Längenangabe) und mit `AnswerAudio` (gemeinsam mit der Test-App, `common-audio/AnswerAudio.cs`) bei abgesenkter laufender App abgespielt. Eine Anfrage je Lauf; 40-s-Abbruch; Fehler → rotes Symbol.
 
 Overlay: `GuidedOverlay` zeigt `AssistantIcon` unten rechts – Zuhören ab dem Treffer, Denken ab Sprechende, Antworten während der Wiedergabe, Fehler 3 s, danach ausgeblendet.
 

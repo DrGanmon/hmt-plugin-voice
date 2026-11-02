@@ -11,20 +11,21 @@ because the reference starts its feature history with random embeddings.
 """
 import sys,json,os,subprocess
 from pathlib import Path
-from common import ROOT,dotnet,environment,run
-PY=ROOT/'.local/wake-ref/venv/bin/python';WORK=ROOT/'.local/wake-ref/run';FIRST_SCORE=15
+import sys as _sys,pathlib as _pathlib;_sys.path.insert(0,str(_pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'))
+from common import ROOT,dotnet,environment,run,LOCAL,NUGET_CONFIG
+PY=LOCAL/'wake-ref/venv/bin/python';WORK=LOCAL/'wake-ref/run';FIRST_SCORE=15
 def main():
  xnnpack='--xnnpack' in sys.argv;argv=[a for a in sys.argv[1:] if a!='--xnnpack']
  WORK.mkdir(parents=True,exist_ok=True)
- run([dotnet(),'build',ROOT/'src/diagnostics/wake-native/WakeNativeProbe.csproj','-c','Release','-o',ROOT/'.local/build/wake-chain','--no-incremental','--disable-build-servers','-p:RestoreConfigFile='+str(ROOT/'config/NuGet.offline.config')],environment(),'build-wake-chain.log')
- for name,target in [('libtensorflowlite_c.so',ROOT/'.local/wake-build'/('host-build-xnnpack' if xnnpack else 'host-build')/'libtensorflowlite_c.so')]+[(n,ROOT/'.local/wake-research'/n) for n in ['melspectrogram.tflite','embedding_model.tflite','ok_nabu_v0.1.tflite']]:
+ run([dotnet(),'build',ROOT/'src/wake-app/WakeNativeProbe.csproj','-c','Release','-o',LOCAL/'build/wake-chain','--no-incremental','--disable-build-servers','-p:RestoreConfigFile='+str(NUGET_CONFIG)],environment(),'build-wake-chain.log')
+ for name,target in [('libtensorflowlite_c.so',LOCAL/'wake-build'/('host-build-xnnpack' if xnnpack else 'host-build')/'libtensorflowlite_c.so')]+[(n,LOCAL/'wake-research'/n) for n in ['melspectrogram.tflite','embedding_model.tflite','ok_nabu_v0.1.tflite']]:
   link=WORK/name
   if link.is_symlink() or link.exists():link.unlink()
   link.symlink_to(target)
  pcm=Path(argv[0]).resolve() if argv else WORK/'signal.pcm'
  if not argv:subprocess.run([PY,ROOT/'tools/wake_reference.py','signal',pcm],check=True)
  subprocess.run([PY,ROOT/'tools/wake_reference.py','run',pcm,WORK/'reference.json'],check=True)
- r=subprocess.run([str(dotnet()),str(ROOT/'.local/build/wake-chain/WakeNativeProbe.dll'),'--chain',str(pcm),str(WORK/'engine.json')],cwd=WORK,env={**environment(),'DOTNET_ROLL_FORWARD':'Major'},capture_output=True,text=True)
+ r=subprocess.run([str(dotnet()),str(LOCAL/'build/wake-chain/WakeNativeProbe.dll'),'--chain',str(pcm),str(WORK/'engine.json')],cwd=WORK,env={**environment(),'DOTNET_ROLL_FORWARD':'Major'},capture_output=True,text=True)
  print(r.stdout.strip())
  if r.returncode:sys.exit(r.stderr[-2000:] or 'engine failed')
  ref=json.loads((WORK/'reference.json').read_text())['chunks'];eng=json.loads((WORK/'engine.json').read_text())['chunks']
@@ -41,7 +42,7 @@ def main():
  ok=shape_errors==0 and mel<1e-4 and emb<1e-4 and score<1e-4
  if not argv:
   # Expected per-chunk check values for the on-device benchmark of the same signal (see wake_install_test.py).
-  b=subprocess.run([str(dotnet()),str(ROOT/'.local/build/wake-chain/WakeNativeProbe.dll'),'--benchmark',str(pcm),'4'],cwd=WORK,env={**environment(),'DOTNET_ROLL_FORWARD':'Major'},capture_output=True,text=True,check=True)
+  b=subprocess.run([str(dotnet()),str(LOCAL/'build/wake-chain/WakeNativeProbe.dll'),'--benchmark',str(pcm),'4'],cwd=WORK,env={**environment(),'DOTNET_ROLL_FORWARD':'Major'},capture_output=True,text=True,check=True)
   (WORK/('host-benchmark'+('-xnnpack' if xnnpack else '')+'.txt')).write_text(b.stdout);print([l for l in b.stdout.splitlines() if l.startswith('CHAIN_SUMMARY')][0])
  print('PASS identical feature chain within 1e-4' if ok else 'FAIL difference above 1e-4');sys.exit(0 if ok else 1)
 if __name__=='__main__':main()

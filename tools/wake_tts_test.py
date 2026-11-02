@@ -10,8 +10,9 @@ through the verified C# WakeEngine on this computer. Prints the maximum score pe
 """
 import argparse,json,subprocess,sys,urllib.request,hashlib,re
 from pathlib import Path
-from common import ROOT,secret,dotnet,environment
-HA='http://192.168.69.182:8123';OUT=ROOT/'.local/wake-ref/tts';WORK=ROOT/'.local/wake-ref/run'
+import sys as _sys,pathlib as _pathlib;_sys.path.insert(0,str(_pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'))
+from common import ROOT,secret,dotnet,environment,LOCAL
+HA='http://192.168.69.182:8123';OUT=LOCAL/'wake-ref/tts';WORK=LOCAL/'wake-ref/run'
 PHRASES=['Okay Nabu','Okay Nabu, wie spät ist es?','Hey, okay Nabu','Okay','Nabu','Guten Abend, wie wird das Wetter morgen?']
 def request(path,data=None):
  q=urllib.request.Request(HA+path,data=json.dumps(data).encode() if data is not None else None,headers={'Authorization':'Bearer '+secret('homeassistant-token.txt'),'Content-Type':'application/json'})
@@ -29,10 +30,10 @@ def render(engine,language,phrase):
  subprocess.run(['ffmpeg','-v','error','-y','-i',str(src),'-af','adelay=1000,apad=pad_dur=1','-ar','16000','-ac','1','-f','s16le',str(pcm)],check=True)
  return pcm
 def score(pcm,xnnpack):
- lib=ROOT/'.local/wake-build'/('host-build-xnnpack' if xnnpack else 'host-build')/'libtensorflowlite_c.so';link=WORK/'libtensorflowlite_c.so'
+ lib=LOCAL/'wake-build'/('host-build-xnnpack' if xnnpack else 'host-build')/'libtensorflowlite_c.so';link=WORK/'libtensorflowlite_c.so'
  if link.is_symlink() or link.exists():link.unlink()
  link.symlink_to(lib)
- r=subprocess.run([str(dotnet()),str(ROOT/'.local/build/wake-chain/WakeNativeProbe.dll'),'--benchmark',str(pcm),'1'],cwd=WORK,env={**environment(),'DOTNET_ROLL_FORWARD':'Major'},capture_output=True,text=True,check=True)
+ r=subprocess.run([str(dotnet()),str(LOCAL/'build/wake-chain/WakeNativeProbe.dll'),'--benchmark',str(pcm),'1'],cwd=WORK,env={**environment(),'DOTNET_ROLL_FORWARD':'Major'},capture_output=True,text=True,check=True)
  scores=[(int(p[1]),float(p[2])) for p in (l.split() for l in r.stdout.splitlines()) if len(p)==4 and p[0]=='CHECK']
  best=max(scores,key=lambda x:x[1]);return best,len(scores)
 def main():

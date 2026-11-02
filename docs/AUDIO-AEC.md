@@ -25,7 +25,7 @@ Die Bibliothek enthält tatsächlich AEC-Bausteine, unter anderem Kalman-AEC-Mod
 
 In der JSON-Konfiguration stehen unter anderem getrennte WUW-/ASR-Verstärkungen und weitere Rausch-/Nachverarbeitungsparameter. Es wurde nichts daran geändert. Einzelne Namen und Werte, insbesondere `enable_res`, sind ohne geklärte Semantik kein Nachweis, dass die gesamte AEC ein- oder ausgeschaltet ist. Das interne Audio-Weaver-Design ist eine separate gerätespezifische AWB-Datei. Eine Wiederverwendung muss Signaturen, Eingangsbelegung, Callback-Format, Ausgabeformat und Nebenwirkungen zuerst klären; unbekannte Parameter nicht durchprobieren.
 
-Die unveränderten Samsung-Dateien liegen ausschließlich privat/lokal unter `.local/audio-research/`. SHA256 und Dateigrößen stehen in `binary-manifest.json`. Keine Samsung-Binärdatei, kein internes Design und keine vollständige Originalkonfiguration wird im Repository verteilt.
+Die unveränderten Samsung-Dateien liegen ausschließlich privat/lokal unter `local/audio-research/`. SHA256 und Dateigrößen stehen in `binary-manifest.json`. Keine Samsung-Binärdatei, kein internes Design und keine vollständige Originalkonfiguration wird im Repository verteilt.
 
 ## Aufnahmegeräte und Live-Vergleich
 
@@ -43,7 +43,7 @@ Der Stereo-Test bei Wiedergabe las 287.744 Frames; die AC-RMS-Werte waren 1184,3
 
 Jeder dieser drei sechssekündigen Tests wurde einzeln vom Nutzer genehmigt. Nur Aufnahmegeräte wurden geöffnet, keine Wiedergabegeräte. Kein Mischer, keine Lautstärke, kein Audioausgang und keine Samsung-Sprachkonfiguration wurden verändert. Ein versuchtes reines Auflisten der ALSA-Mischer wurde mit „Operation not permitted“ abgewiesen; es erfolgte kein Schreibzugriff oder Rechteänderungsversuch am Mischer.
 
-Nach dem Vergleich nahm der Nutzer Netflix wieder auf und bestätigte normales Bild und normalen Ton. Alle temporären Testdateien wurden entfernt; die getesteten PCM-Geräte meldeten `closed`. HyperTizen blieb unter derselben PID 5829 ohne Capture-/Transportfehler aktiv. Private Zustimmungen und vollständige Aggregatprotokolle liegen unter `.private/backups/aec-analysis-*/`.
+Nach dem Vergleich nahm der Nutzer Netflix wieder auf und bestätigte normales Bild und normalen Ton. Alle temporären Testdateien wurden entfernt; die getesteten PCM-Geräte meldeten `closed`. HyperTizen blieb unter derselben PID 5829 ohne Capture-/Transportfehler aktiv. Private Zustimmungen und vollständige Aggregatprotokolle liegen unter `private/backups/aec-analysis-*/`.
 
 ## Bereits vorhandene alternative AEC-Engine
 

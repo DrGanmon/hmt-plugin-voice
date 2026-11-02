@@ -50,7 +50,7 @@ Nach separatem lokalem Build und genehmigtem Staging lautet der Aufruf auf dem T
 
 Der Standardmodus läuft höchstens drei Sekunden in der eigentlichen Messschleife; ein Watchdog beendet den gesamten Prozess nach acht Sekunden. Der separat freizugebende Modus `--channels` misst sechs Sekunden und hat ein Zehn-Sekunden-Zeitlimit (siehe AUDIO-CHANNELS.md). Es werden nur Datenmenge, Nichtnull-Anteil, RMS, Spitze und PCM-Zustände ausgegeben. Bei normalem Ende werden Gerät und effektive Gruppe freigegeben. Bei Watchdog-Abbruch beendet das Betriebssystem den gesamten Prozess; kein Gruppenwechsel in anderen Prozessen bleibt zurück.
 
-Nach jedem genehmigten Lauf Wiedergabe bestätigen lassen, Gerät als `closed` prüfen und eigene temporäre DLL/deps/runtimeconfig-Dateien wieder entfernen. Beim erfolgreichen Test bestätigte der Nutzer laufendes Netflix mit normalem Bild und Ton. HyperTizen blieb unter derselben PID 5829 aktiv und meldete keine Capture-/Transportfehler. Die privaten Ergebnisse liegen unter `.private/backups/voice-client-identity-*/` und gehören nicht ins Git.
+Nach jedem genehmigten Lauf Wiedergabe bestätigen lassen, Gerät als `closed` prüfen und eigene temporäre DLL/deps/runtimeconfig-Dateien wieder entfernen. Beim erfolgreichen Test bestätigte der Nutzer laufendes Netflix mit normalem Bild und Ton. HyperTizen blieb unter derselben PID 5829 aktiv und meldete keine Capture-/Transportfehler. Die privaten Ergebnisse liegen unter `private/backups/voice-client-identity-*/` und gehören nicht ins Git.
 
 ## Nächster sinnvoller Nachweis
 
