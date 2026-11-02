@@ -25,7 +25,7 @@ Die Bibliothek enthält tatsächlich AEC-Bausteine, unter anderem Kalman-AEC-Mod
 
 In der JSON-Konfiguration stehen unter anderem getrennte WUW-/ASR-Verstärkungen und weitere Rausch-/Nachverarbeitungsparameter. Es wurde nichts daran geändert. Einzelne Namen und Werte, insbesondere `enable_res`, sind ohne geklärte Semantik kein Nachweis, dass die gesamte AEC ein- oder ausgeschaltet ist. Das interne Audio-Weaver-Design ist eine separate gerätespezifische AWB-Datei. Eine Wiederverwendung muss Signaturen, Eingangsbelegung, Callback-Format, Ausgabeformat und Nebenwirkungen zuerst klären; unbekannte Parameter nicht durchprobieren.
 
-Die unveränderten Samsung-Dateien liegen ausschließlich privat/lokal unter `local/audio-research/`. SHA256 und Dateigrößen stehen in `binary-manifest.json`. Keine Samsung-Binärdatei, kein internes Design und keine vollständige Originalkonfiguration wird im Repository verteilt.
+Die unveränderten Samsung-Dateien liegen ausschließlich privat/lokal unter `local/research/audio-research/`. SHA256 und Dateigrößen stehen in `binary-manifest.json`. Keine Samsung-Binärdatei, kein internes Design und keine vollständige Originalkonfiguration wird im Repository verteilt.
 
 ## Aufnahmegeräte und Live-Vergleich
 

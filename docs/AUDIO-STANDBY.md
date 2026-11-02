@@ -16,7 +16,7 @@ PulseAudio bietet nur `tizenaudio-sink.monitor`, `sink_null.monitor` und `source
 
 Auf dem TV sind die Samsung-Bibliotheken `libfarfield-voice-api`, `libondevice-voice-api` und `libcapi-ffaudio-device-control-tv` vorhanden. Lesende ELF-Analyse zeigt unter anderem die Exportnamen `farfield_voice_register_audio_cb`, `farfield_voice_unregister_audio_cb`, `farfield_voice_set_power_state`, `ondevice_enable_engine` und einen Getter/Setter für den Mikrofonmodus. Die Farfield-Bibliothek verwendet Message Ports mit Bezug auf `com.samsung.tv.farfieldvoice`.
 
-Es wurden keine dieser Funktionen aufgerufen, keine Sprachdienste gestoppt und keine Mikrofonmodi geändert. Exportnamen sind kein Funktionsnachweis. Vor einem Test müssen Funktionssignaturen, Callback-Format, Rechte und die Bedeutung der Modi geklärt werden. Selbst empfangene Daten könnten erst nach dem Samsung-Aktivierungswort bereitstehen; eine kontinuierliche Aufnahme darf nicht vorausgesetzt werden. Die Binärdateien und Analyseausgaben bleiben ausschließlich lokal unter `local/audio-research/`.
+Es wurden keine dieser Funktionen aufgerufen, keine Sprachdienste gestoppt und keine Mikrofonmodi geändert. Exportnamen sind kein Funktionsnachweis. Vor einem Test müssen Funktionssignaturen, Callback-Format, Rechte und die Bedeutung der Modi geklärt werden. Selbst empfangene Daten könnten erst nach dem Samsung-Aktivierungswort bereitstehen; eine kontinuierliche Aufnahme darf nicht vorausgesetzt werden. Die Binärdateien und Analyseausgaben bleiben ausschließlich lokal unter `local/research/audio-research/`.
 
 ## Standby-Prüfung
 
