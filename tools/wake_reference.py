@@ -13,8 +13,9 @@ from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'sdk/tools'))
 from common import ROOT,LOCAL
+from fetch_wake_models import fetch
 LIB=LOCAL/'wake-build/host-build/libtensorflowlite_c.so'
-MODELS=LOCAL/'wake-research'
+MODELS=fetch()
 WHEEL=LOCAL/'wake-ref/whl/openwakeword'
 CHUNK=1280
 

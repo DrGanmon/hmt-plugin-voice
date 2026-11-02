@@ -3,6 +3,7 @@
 import argparse,hashlib,json,os,re,shutil,subprocess
 import sys as _sys,pathlib as _pathlib;_sys.path.insert(0,str(_pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'))
 from common import ROOT,LOCAL
+from fetch_wake_models import fetch
 B=LOCAL/'wake-build'
 def main():
  a=argparse.ArgumentParser();a.add_argument('--emulate',action='store_true');a.add_argument('--xnnpack',action='store_true');args=a.parse_args()
@@ -19,7 +20,7 @@ def main():
  if any(tuple(map(int,v.split('.')))>(2,30) for v in required):raise RuntimeError('too new glibc')
  records=[]
  for name in ['melspectrogram.tflite','embedding_model.tflite','ok_nabu_v0.1.tflite']:
-  shutil.copy2(LOCAL/'wake-research'/name,DEST/name)
+  shutil.copy2(fetch()/name,DEST/name)
  for p in sorted(DEST.iterdir()):
   if p.is_file() and p.suffix in ('.so','.dll','.tflite','.json'):records.append({'name':p.name,'bytes':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()})
  (B/('staged-manifest'+suffix+'.json')).write_text(json.dumps({'abi':'ARMv7 softfp','xnnpack':args.xnnpack,'glibc':sorted(required),'files':records},indent=2))

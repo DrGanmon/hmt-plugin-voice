@@ -13,12 +13,13 @@ import sys,json,os,subprocess
 from pathlib import Path
 import sys as _sys,pathlib as _pathlib;_sys.path.insert(0,str(_pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'))
 from common import ROOT,dotnet,environment,run,LOCAL,NUGET_CONFIG
+from fetch_wake_models import fetch
 PY=LOCAL/'wake-ref/venv/bin/python';WORK=LOCAL/'wake-ref/run';FIRST_SCORE=15
 def main():
  xnnpack='--xnnpack' in sys.argv;argv=[a for a in sys.argv[1:] if a!='--xnnpack']
  WORK.mkdir(parents=True,exist_ok=True)
  run([dotnet(),'build',ROOT/'src/wake-app/WakeNativeProbe.csproj','-c','Release','-o',LOCAL/'build/wake-chain','--no-incremental','--disable-build-servers','-p:RestoreConfigFile='+str(NUGET_CONFIG)],environment(),'build-wake-chain.log')
- for name,target in [('libtensorflowlite_c.so',LOCAL/'wake-build'/('host-build-xnnpack' if xnnpack else 'host-build')/'libtensorflowlite_c.so')]+[(n,LOCAL/'wake-research'/n) for n in ['melspectrogram.tflite','embedding_model.tflite','ok_nabu_v0.1.tflite']]:
+ for name,target in [('libtensorflowlite_c.so',LOCAL/'wake-build'/('host-build-xnnpack' if xnnpack else 'host-build')/'libtensorflowlite_c.so')]+[(n,fetch()/n) for n in ['melspectrogram.tflite','embedding_model.tflite','ok_nabu_v0.1.tflite']]:
   link=WORK/name
   if link.is_symlink() or link.exists():link.unlink()
   link.symlink_to(target)

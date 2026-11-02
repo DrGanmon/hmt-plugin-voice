@@ -25,7 +25,7 @@ KI-Agent und Antwort über die gewählte Home-Assistant-Pipeline.
 | `plugin.json` | Manifest: Prozess, Einstellungen, Upload für eigene Modelle, Wake-Word-App |
 | `src/service/` | Sprachdienst (C#): Aufnahme, AEC, HA-Client (`HaAssistant.cs`), Gesprächsablauf (`ServiceMode.cs`), Plugin-Anbindung und Zeiten (`VoicePlugin.cs`) |
 | `src/wake-app/` | Wake-Word-App: openWakeWord-Kette (`WakeEngine.cs`), Modellauswahl, Heartbeat |
-| `src/wake-package/` | Tizen-Manifeste der Wake-Word-App |
+| `src/wake-package/` | Tizen-Manifeste der Wake-Word-App, Modellliste mit Quellen und Prüfsummen (`models.json`) |
 | `src/common-audio/` | Antwortwiedergabe mit Ducking |
 | `src/diagnostics/` | Audio-, Fernfeld-, Paket- und Installationsdiagnosen aus der Entwicklung |
 | `tools/` | Bau (`build.py`, `build_wake_package.py`), TFLite-Laufzeit, Wake-Word-Referenz und -Vergleich, Assist-Tests |
@@ -63,10 +63,11 @@ KI-Agent und Antwort über die gewählte Home-Assistant-Pipeline.
   python3 tools/build_wake_runtime.py --xnnpack
   python3 tools/check_wake_runtime.py --xnnpack
   ```
-- **Modelle:**
-  - openWakeWord-Merkmalsmodelle (Mel, Embedding) und `ok_nabu_v0.1.tflite` unter `local/build/wake-native/`;
-  - die weiteren Aktivierungswörter unter `local/wake-research/models/`;
-  - Bezugsquellen stehen im Paket in `res/licenses/MODEL-SOURCES.txt`.
+- **Modelle:** Die Modelle lädt der Bau selbst (`tools/fetch_wake_models.py`):
+  - Quellen, SHA256 und Lizenzangaben stehen in `src/wake-package/models.json`;
+  - die Dateien landen unverändert in `local/wake-models/`;
+  - eine falsche Prüfsumme bricht den Bau ab;
+  - ins Paket kommt dazu eine Quellenliste (`res/licenses/MODEL-SOURCES.txt`).
 - **Testsignal** `local/wake-ref/run/signal.pcm` aus `python3 tools/wake_compare.py`. Es ist synthetisch, keine
   Aufnahme.
 
@@ -87,11 +88,12 @@ Eingriffe am TV nur nach den Regeln in `AGENTS.md`. Zeitgesteuerte Sprachtests n
 
 - **openWakeWord** (<https://github.com/dscripka/openWakeWord>, Code Apache-2.0): `src/wake-app/WakeEngine.cs`
   bildet dessen Merkmalskette nach (Mel → Embedding → Klassifikator, Version 0.6.0).
-- **Modelle** (nicht im Repository, nur im gebauten Paket):
+- **Modelle** (nicht im Repository, vom Bau unverändert geladen, im gebauten Paket enthalten):
   - Die vortrainierten openWakeWord-Modelle (u. a. Hey Jarvis, Alexa, Hey Mycroft) stehen laut openWakeWord unter
     **CC BY-NC-SA 4.0**: nicht kommerziell, Weitergabe nur unter gleicher Lizenz.
   - Okay Nabu und Hey Rhasspy stammen aus <https://github.com/OHF-Voice/linux-voice-assistant> (Apache-2.0). Eine
     eigene Lizenzangabe für die Modelle gibt es dort nicht.
   - Das gebaute TPK/Plugin-Paket darf deshalb nicht kommerziell weitergegeben werden.
-- **TensorFlow Lite 2.15** (Apache-2.0): lokal gebaute Laufzeit im Paket, Lizenztext in `res/licenses/`.
+- **TensorFlow Lite 2.15** (Apache-2.0): Quellen lädt `tools/prepare_wake_toolchain.py` (mit Prüfsumme), der Bau
+  ändert nur Compiler-Einstellungen, keinen Quellcode. Die Laufzeit liegt im Paket, Lizenztext in `res/licenses/`.
 - **SpeexDSP** (BSD): Echo-Unterdrückung über die Systembibliothek des TV (`libspeexdsp.so.1`), nicht im Paket.
