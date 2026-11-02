@@ -18,6 +18,10 @@ def main():
  dst=LOCAL/'plugin-src/voice'
  if dst.exists():shutil.rmtree(dst)
  (dst/'bin').mkdir(parents=True);shutil.copy2(ROOT/'plugin.json',dst/'plugin.json')
+ # The repository's license (and notice) and the SDK's license (compiled in) travel with the package.
+ for n in ['LICENSE','NOTICE']:
+  if (ROOT/n).exists():shutil.copy2(ROOT/n,dst/n)
+ shutil.copy2(ROOT/'sdk/LICENSE',dst/'LICENSE-hmt-sdk')
  out=LOCAL/'build/echo'
  run([dotnet(),'build',ROOT/'src/service/EchoProbe.csproj','-c','Release','-o',out,'--disable-build-servers','-p:RestoreConfigFile='+str(NUGET_CONFIG)],environment(),'build-echo.log')
  for n in ['EchoProbe.dll','EchoProbe.deps.json','EchoProbe.runtimeconfig.json']:shutil.copy2(out/n,dst/'bin'/n)

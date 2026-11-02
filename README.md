@@ -97,3 +97,11 @@ Eingriffe am TV nur nach den Regeln in `AGENTS.md`. Zeitgesteuerte Sprachtests n
 - **TensorFlow Lite 2.15** (Apache-2.0): Quellen lädt `tools/prepare_wake_toolchain.py` (mit Prüfsumme), der Bau
   ändert nur Compiler-Einstellungen, keinen Quellcode. Die Laufzeit liegt im Paket, Lizenztext in `res/licenses/`.
 - **SpeexDSP** (BSD): Echo-Unterdrückung über die Systembibliothek des TV (`libspeexdsp.so.1`), nicht im Paket.
+
+## Lizenz
+
+**Apache-2.0** (`LICENSE`, Hinweise in `NOTICE`). Das eingebundene hmt-sdk steht unter MIT. Das Plugin-Paket und die
+Wake-Word-App enthalten die Lizenztexte und `NOTICE`.
+
+**Achtung:** Die Lizenz gilt für den Code dieses Repositories. Die vom Bau geladenen Modelle haben eigene Lizenzen
+(siehe oben, mehrere CC BY-NC-SA 4.0). Gebaute Pakete dürfen deshalb nicht kommerziell weitergegeben werden.

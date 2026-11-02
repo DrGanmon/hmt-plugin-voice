@@ -18,6 +18,7 @@ def build(variant,distributor,runtime='plain'):
  run([dotnet(),'build',ROOT/'src/wake-app/WakeNativeProbe.csproj','-c','Release','-o',out,'--no-incremental','--disable-build-servers','-p:DefineConstants='+v['constants'],'-p:RestoreConfigFile='+str(NUGET_CONFIG)],env,'build-wake-package-'+variant+'.log')
  if stage.exists():shutil.rmtree(stage)
  for directory in ['bin','res/licenses','shared/res']:(stage/directory).mkdir(parents=True,exist_ok=True)
+ for n in ['LICENSE','NOTICE']:shutil.copy2(ROOT/n,stage/'res/licenses'/n)
  for item in ['WakeNativeProbe.dll','WakeNativeProbe.deps.json','WakeNativeProbe.runtimeconfig.json']:shutil.copy2(out/item,stage/'bin'/item)
  if variant=='model':
   for directory in ['lib','res/models','res/test']:(stage/directory).mkdir(parents=True,exist_ok=True)

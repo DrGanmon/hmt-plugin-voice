@@ -1,0 +1,15 @@
+hmt-plugin-voice
+Copyright (c) 2026 drganmon
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes a C# reimplementation of the feature pipeline (melspectrogram, embedding, classifier
+windowing) of openWakeWord (https://github.com/dscripka/openWakeWord), Copyright David Scripka, licensed under the
+Apache License, Version 2.0.
+
+Built packages additionally contain, unmodified and not part of this repository:
+- TensorFlow Lite 2.15 (https://github.com/tensorflow/tensorflow), Apache License 2.0, license text in
+  res/licenses/TENSORFLOW-LICENSE of the wake word app.
+- Wake word and feature models listed with source and license statement in src/wake-package/models.json
+  (res/licenses/MODEL-SOURCES.txt of the wake word app). Several of them are licensed CC BY-NC-SA 4.0
+  (non-commercial, share alike); built packages must therefore not be distributed commercially.
